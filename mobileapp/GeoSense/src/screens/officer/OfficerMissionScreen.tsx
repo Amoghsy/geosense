@@ -6,6 +6,9 @@ import {
   StyleSheet,
   TouchableOpacity,
   Image,
+  Linking,
+  Platform,
+  Alert,
 } from 'react-native';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { HeaderBar } from '@/components/HeaderBar';
@@ -181,8 +184,26 @@ export function OfficerMissionScreen() {
               styles.startNavBtn,
               navigating && { backgroundColor: '#0D5C3A' },
             ]}
-            onPress={() => {
-              setNavigating(!navigating);
+            onPress={async () => {
+              const lat = Number(mission?.latitude || hotspot?.coordinates?.[1] || 25.2702);
+              const lon = Number(mission?.longitude || hotspot?.coordinates?.[0] || 91.7323);
+              const url =
+                Platform.OS === 'android'
+                  ? `geo:${lat},${lon}?q=${lat},${lon}`
+                  : Platform.OS === 'ios'
+                  ? `maps://?q=${lat},${lon}`
+                  : `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=14/${lat}/${lon}`;
+              try {
+                const canOpen = await Linking.canOpenURL(url);
+                if (canOpen) {
+                  await Linking.openURL(url);
+                  setNavigating(true);
+                } else {
+                  Alert.alert('Navigation Unavailable', `Target coordinates: ${lat.toFixed(4)}, ${lon.toFixed(4)}`);
+                }
+              } catch {
+                Alert.alert('Navigation Error', `Unable to launch maps for ${lat.toFixed(4)}, ${lon.toFixed(4)}`);
+              }
             }}
             activeOpacity={0.85}>
             <Feather name="navigation" size={18} color="#FFFFFF" />

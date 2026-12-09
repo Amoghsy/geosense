@@ -113,6 +113,14 @@ public class ApiClient {
         return request("GET", "/resources?role=authority", null);
     }
 
+    public String getHotspotExposure(double lat, double lon, double radiusKm) throws Exception {
+        return request("GET", String.format("/resources/exposure?latitude=%f&longitude=%f&radius_km=%f", lat, lon, radiusKm), null);
+    }
+
+    public String getResponsePriority(double lat, double lon, double radiusKm) throws Exception {
+        return request("GET", String.format("/resources/response-priority?latitude=%f&longitude=%f&radius_km=%f&role=authority", lat, lon, radiusKm), null);
+    }
+
     public String createResource(String name, String type, String state, double lat, double lon) throws Exception {
         String body = String.format(
                 "{\"resource_name\":\"%s\",\"resource_type\":\"%s\",\"state\":\"%s\",\"latitude\":%f,\"longitude\":%f,\"is_public_contact\":true}",

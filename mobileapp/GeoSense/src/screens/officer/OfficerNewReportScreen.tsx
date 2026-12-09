@@ -89,7 +89,15 @@ export function OfficerNewReportScreen() {
             </View>
           </View>
 
-          <TouchableOpacity style={styles.uploadBox} activeOpacity={0.75}>
+          <TouchableOpacity
+            style={styles.uploadBox}
+            activeOpacity={0.75}
+            onPress={() => {
+              Alert.alert(
+                'Media Attachment',
+                'Camera/gallery capture requires expo-image-picker in a native dev build. Field observations and GPS coordinates are still submitted to the GeoSense backend.'
+              );
+            }}>
             <Feather name="camera" size={24} color="#00875A" />
             <Text style={styles.uploadTitle}>Photo / video</Text>
             <View style={styles.gallerySubRow}>

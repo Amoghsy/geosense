@@ -107,10 +107,24 @@ class GeoSenseApiClient {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
 
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      ...options,
-      headers,
-    });
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 20000) : null;
+
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        ...options,
+        headers,
+        signal: controller?.signal,
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        throw new Error('Request timed out (20s). Check backend connection and retry.');
+      }
+      throw err;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
 
     let data: any = null;
     const text = await res.text();
@@ -118,6 +132,10 @@ class GeoSenseApiClient {
       data = text ? JSON.parse(text) : {};
     } catch {
       data = { detail: text || 'Invalid server response' };
+    }
+
+    if (res.status === 401) {
+      this.setToken(null);
     }
 
     if (!res.ok) {
@@ -242,6 +260,23 @@ class GeoSenseApiClient {
     });
     if (resourceType) q.set('resource_type', resourceType);
     return this.request<any>(`/citizen/resources/near?${q.toString()}`);
+  }
+
+  async getHotspotExposure(latitude: number, longitude: number, radiusKm = 5) {
+    return this.request<any>(
+      `/resources/exposure?latitude=${latitude}&longitude=${longitude}&radius_km=${radiusKm}`
+    );
+  }
+
+  async getResponsePriority(
+    latitude: number,
+    longitude: number,
+    radiusKm = 10,
+    role: 'citizen' | 'field_officer' | 'authority' = 'field_officer'
+  ) {
+    return this.request<any>(
+      `/resources/response-priority?latitude=${latitude}&longitude=${longitude}&radius_km=${radiusKm}&role=${role}`
+    );
   }
 
   // ---- Incidents ----
