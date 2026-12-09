@@ -1,20 +1,33 @@
 import os
 import json
 import glob
+import uuid
 import logging
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List, Tuple
 
+import httpx
 from shapely.geometry import Point, shape, box, mapping
 
-from app.db.database import get_db_connection, init_db, ensure_phase7_resource_schema, DB_PATH
+from app.db.database import (
+    get_db_connection,
+    init_db,
+    ensure_phase7_resource_schema,
+    get_database_backend_info,
+    DB_PATH,
+)
 from app.gis.geo_utils import (
     validate_coordinates,
     parse_bbox,
+    validate_bbox_span,
+    validate_geojson_geometry,
+    haversine_km,
     transform_bounds_to_wgs84,
     mask_to_geojson_polygons,
     geometry_intersects_bbox,
 )
+
+OVERPASS_URL = os.getenv("OVERPASS_API_URL", "https://overpass-api.de/api/interpreter")
 
 logger = logging.getLogger("geosense.gis_service")
 
@@ -270,6 +283,82 @@ class GISService:
             conn.close()
         return features
 
+    def _get_road_features(self) -> List[Dict[str, Any]]:
+        features: List[Dict[str, Any]] = []
+        if not os.path.isfile(DB_PATH):
+            return features
+        conn = get_db_connection()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM road_features ORDER BY imported_at DESC LIMIT 500"
+            ).fetchall()
+            for r in rows:
+                try:
+                    geom_dict = json.loads(r["geometry_json"])
+                    validate_geojson_geometry(geom_dict)
+                except Exception:
+                    continue
+                props = json.loads(r["properties_json"]) if r["properties_json"] else {}
+                props.update(
+                    {
+                        "name": r["name"],
+                        "highway_type": r["highway_type"],
+                        "source": r["source"],
+                        "external_id": r["external_id"],
+                        "region": r["region_id"],
+                        "imported_at": r["imported_at"],
+                    }
+                )
+                features.append(
+                    {
+                        "type": "Feature",
+                        "id": r["id"],
+                        "geometry": geom_dict,
+                        "properties": props,
+                    }
+                )
+        finally:
+            conn.close()
+        return features
+
+    def _get_settlement_features(self) -> List[Dict[str, Any]]:
+        features: List[Dict[str, Any]] = []
+        if not os.path.isfile(DB_PATH):
+            return features
+        conn = get_db_connection()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM vulnerable_settlements ORDER BY imported_at DESC LIMIT 500"
+            ).fetchall()
+            for r in rows:
+                try:
+                    validate_coordinates(r["latitude"], r["longitude"])
+                except Exception:
+                    continue
+                props = json.loads(r["properties_json"]) if r["properties_json"] else {}
+                props.update(
+                    {
+                        "name": r["name"],
+                        "place_type": r["place_type"],
+                        "population": r["population"],
+                        "source": r["source"],
+                        "external_id": r["external_id"],
+                        "region": r["region_id"],
+                        "imported_at": r["imported_at"],
+                    }
+                )
+                features.append(
+                    {
+                        "type": "Feature",
+                        "id": r["id"],
+                        "geometry": {"type": "Point", "coordinates": [r["longitude"], r["latitude"]]},
+                        "properties": props,
+                    }
+                )
+        finally:
+            conn.close()
+        return features
+
     def list_layers(self) -> List[Dict[str, Any]]:
         now_iso = datetime.now(timezone.utc).isoformat()
         p1 = self._get_phase1_features()
@@ -280,6 +369,8 @@ class GISService:
         cit_inc = self._get_table_point_features("incidents", "WHERE reporter_type = 'citizen'")
         ver_inc = self._get_table_point_features("incidents", "WHERE status = 'verified'")
         res_pts = self._get_table_point_features("emergency_resources", "WHERE verification_status = 'VERIFIED'")
+        roads = self._get_road_features()
+        settlements = self._get_settlement_features()
 
         catalog = [
             {
@@ -377,14 +468,40 @@ class GISService:
                 "layer_id": "emergency_resources",
                 "layer_name": "Emergency Resources (Hospitals & Shelters)",
                 "layer_type": "point",
-                "source": "Pending verified GIS emergency dataset",
-                "description": "Hospitals, shelters, and rescue centres (not populated with invented data).",
+                "source": "Verified Emergency Resources (Phase 7)",
+                "description": "Verified hospitals, shelters, and rescue centres.",
                 "crs": "EPSG:4326",
                 "geographic_coverage": "North Eastern India",
                 "resolution": "Point",
                 "last_updated": now_iso,
                 "availability_status": "available" if res_pts else "unavailable",
                 "feature_count": len(res_pts),
+            },
+            {
+                "layer_id": "road_features",
+                "layer_name": "Road Network (OSM Overpass)",
+                "layer_type": "line",
+                "source": "OpenStreetMap Overpass API (ODbL)",
+                "description": "Imported primary/secondary/tertiary roads for proximity-based exposure checks.",
+                "crs": "EPSG:4326",
+                "geographic_coverage": "Imported AOI bounding boxes in NE India",
+                "resolution": "Vector LineString",
+                "last_updated": now_iso,
+                "availability_status": "available" if roads else "empty",
+                "feature_count": len(roads),
+            },
+            {
+                "layer_id": "vulnerable_settlements",
+                "layer_name": "Settlements & Villages (OSM Overpass)",
+                "layer_type": "point",
+                "source": "OpenStreetMap Overpass API (ODbL)",
+                "description": "Imported towns/villages/hamlets for proximity-based exposure checks.",
+                "crs": "EPSG:4326",
+                "geographic_coverage": "Imported AOI bounding boxes in NE India",
+                "resolution": "Vector Point",
+                "last_updated": now_iso,
+                "availability_status": "available" if settlements else "empty",
+                "feature_count": len(settlements),
             },
         ]
 
@@ -418,12 +535,16 @@ class GISService:
             "citizen_incidents": lambda: self._get_table_point_features("incidents", "WHERE reporter_type = 'citizen'"),
             "verified_incidents": lambda: self._get_table_point_features("incidents", "WHERE status = 'verified'"),
             "emergency_resources": lambda: self._get_table_point_features("emergency_resources", "WHERE verification_status = 'VERIFIED'"),
+            "road_features": lambda: self._get_road_features(),
+            "vulnerable_settlements": lambda: self._get_settlement_features(),
         }
         if layer_id not in raw_map:
             return None
 
         feats = raw_map[layer_id]()
         bbox_tuple = parse_bbox(bbox) if bbox else None
+        if bbox_tuple:
+            validate_bbox_span(bbox_tuple)
 
         filtered: List[Dict[str, Any]] = []
         for f in feats:
@@ -506,16 +627,233 @@ class GISService:
                     "coordinates": f["geometry"]["coordinates"],
                     "risk_score": p.get("risk_score"),
                     "risk_category": cat,
+                    "completeness_score": p.get("completeness_score"),
                     "assessment_time": p.get("timestamp"),
                 }
             )
+        # Rank by risk_score descending, then assessment_time descending (freshest first)
+        hotspots.sort(
+            key=lambda h: (
+                float(h.get("risk_score") if h.get("risk_score") is not None else -1.0),
+                str(h.get("assessment_time") or ""),
+            ),
+            reverse=True,
+        )
         return {
             "count": len(hotspots[:limit]),
             "methodology": (
-                "Aggregates latest Phase 3 assessments per 0.001-deg grid cell where risk_category is HIGH or CRITICAL. "
+                "Aggregates latest Phase 3 assessments per 0.001-deg grid cell where risk_category is HIGH or CRITICAL, "
+                "ranked by risk_score DESC and assessment_time DESC (freshness). "
                 "Represents a collection of elevated heuristic risk points, not a statistically validated spatial cluster model."
             ),
             "hotspots": hotspots[:limit],
+        }
+
+    def get_proximity_exposure(
+        self,
+        latitude: float,
+        longitude: float,
+        radius_km: float = 5.0,
+        limit: int = 50,
+    ) -> Dict[str, Any]:
+        """
+        Identify imported OSM roads and settlements within straight-line radius_km.
+        Explicitly distinguishes proximity-based exposure from confirmed landslide impact.
+        """
+        validate_coordinates(latitude, longitude)
+        pt = Point(longitude, latitude)
+        roads_near: List[Dict[str, Any]] = []
+        for f in self._get_road_features():
+            geom = shape(f["geometry"])
+            rep = geom.representative_point()
+            d_km = haversine_km(latitude, longitude, rep.y, rep.x)
+            # Also check exact shapely distance converted roughly (1 deg ~ 111 km) for long ways
+            min_d_km = min(d_km, round(geom.distance(pt) * 111.0, 3))
+            if min_d_km <= radius_km:
+                roads_near.append(
+                    {
+                        "id": f["id"],
+                        "name": f["properties"].get("name") or "Unnamed Road",
+                        "highway_type": f["properties"].get("highway_type"),
+                        "distance_km": min_d_km,
+                        "source": f["properties"].get("source"),
+                    }
+                )
+        roads_near.sort(key=lambda x: x["distance_km"])
+
+        settlements_near: List[Dict[str, Any]] = []
+        for f in self._get_settlement_features():
+            lon2, lat2 = f["geometry"]["coordinates"]
+            d_km = haversine_km(latitude, longitude, lat2, lon2)
+            if d_km <= radius_km:
+                settlements_near.append(
+                    {
+                        "id": f["id"],
+                        "name": f["properties"].get("name"),
+                        "place_type": f["properties"].get("place_type"),
+                        "population": f["properties"].get("population"),
+                        "distance_km": d_km,
+                        "coordinates": [lon2, lat2],
+                        "source": f["properties"].get("source"),
+                    }
+                )
+        settlements_near.sort(key=lambda x: x["distance_km"])
+
+        return {
+            "latitude": latitude,
+            "longitude": longitude,
+            "radius_km": radius_km,
+            "exposure_classification": "proximity_based_exposure_only_not_confirmed_impact",
+            "disclaimer": (
+                "Proximity to an assessed coordinate or hotspot indicates potential spatial exposure only; "
+                "it does NOT confirm physical damage, road blockage, or verified landslide impact."
+            ),
+            "roads_count": len(roads_near[:limit]),
+            "settlements_count": len(settlements_near[:limit]),
+            "roads": roads_near[:limit],
+            "settlements": settlements_near[:limit],
+        }
+
+    async def import_osm_infrastructure(
+        self,
+        bbox: str,
+        timeout_seconds: float = 25.0,
+    ) -> Dict[str, Any]:
+        """
+        Reproducibly import primary/secondary/tertiary roads and named settlements
+        from OpenStreetMap Overpass API within a validated bounding box (max 2.0x2.0 deg).
+        """
+        min_lon, min_lat, max_lon, max_lat = parse_bbox(bbox)
+        validate_bbox_span((min_lon, min_lat, max_lon, max_lat), max_lon_span=2.0, max_lat_span=2.0)
+
+        query = f"""
+        [out:json][timeout:{int(timeout_seconds)}];
+        (
+          way["highway"~"motorway|trunk|primary|secondary|tertiary"]({min_lat},{min_lon},{max_lat},{max_lon});
+          node["place"~"city|town|village|hamlet"]({min_lat},{min_lon},{max_lat},{max_lon});
+        );
+        out body geom;
+        """
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            resp = await client.post(OVERPASS_URL, data={"data": query})
+            resp.raise_for_status()
+            payload = resp.json()
+
+        elements = payload.get("elements") or []
+        now_iso = datetime.now(timezone.utc).isoformat()
+        source_name = "OpenStreetMap Overpass API (ODbL)"
+
+        roads_inserted = 0
+        roads_skipped = 0
+        settlements_inserted = 0
+        settlements_skipped = 0
+        invalid_skipped = 0
+
+        conn = get_db_connection()
+        try:
+            for el in elements:
+                el_type = el.get("type")
+                el_id = str(el.get("id"))
+                tags = el.get("tags") or {}
+                if el_type == "way" and "highway" in tags:
+                    pts = el.get("geometry") or []
+                    coords = [[float(p["lon"]), float(p["lat"])] for p in pts if "lon" in p and "lat" in p]
+                    if len(coords) < 2:
+                        invalid_skipped += 1
+                        continue
+                    geom_dict = {"type": "LineString", "coordinates": coords}
+                    try:
+                        geom_obj, bounds = validate_geojson_geometry(geom_dict)
+                    except ValueError:
+                        invalid_skipped += 1
+                        continue
+                    rep = geom_obj.representative_point()
+                    region = self._find_state_for_point(rep.y, rep.x)
+                    cur = conn.execute(
+                        """
+                        INSERT OR IGNORE INTO road_features (
+                            id, source, external_id, name, highway_type, geometry_type, srid,
+                            min_lon, min_lat, max_lon, max_lat, geometry_json, region_id,
+                            properties_json, imported_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            f"road_{el_id}",
+                            source_name,
+                            f"way/{el_id}",
+                            tags.get("name") or tags.get("ref"),
+                            tags.get("highway"),
+                            "LineString",
+                            4326,
+                            bounds[0],
+                            bounds[1],
+                            bounds[2],
+                            bounds[3],
+                            json.dumps(geom_dict),
+                            region,
+                            json.dumps({"surface": tags.get("surface"), "lanes": tags.get("lanes")}),
+                            now_iso,
+                        ),
+                    )
+                    if cur.rowcount > 0:
+                        roads_inserted += 1
+                    else:
+                        roads_skipped += 1
+
+                elif el_type == "node" and "place" in tags and "lat" in el and "lon" in el:
+                    lat = float(el["lat"])
+                    lon = float(el["lon"])
+                    try:
+                        validate_coordinates(lat, lon)
+                    except ValueError:
+                        invalid_skipped += 1
+                        continue
+                    name = tags.get("name") or f"OSM Node {el_id}"
+                    pop_raw = tags.get("population")
+                    try:
+                        pop = int(str(pop_raw).replace(",", "")) if pop_raw else None
+                    except ValueError:
+                        pop = None
+                    region = self._find_state_for_point(lat, lon)
+                    cur = conn.execute(
+                        """
+                        INSERT OR IGNORE INTO vulnerable_settlements (
+                            id, source, external_id, name, place_type, population,
+                            latitude, longitude, srid, region_id, properties_json, imported_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            f"set_{el_id}",
+                            source_name,
+                            f"node/{el_id}",
+                            name,
+                            tags.get("place"),
+                            pop,
+                            lat,
+                            lon,
+                            4326,
+                            region,
+                            json.dumps({"wikidata": tags.get("wikidata")}),
+                            now_iso,
+                        ),
+                    )
+                    if cur.rowcount > 0:
+                        settlements_inserted += 1
+                    else:
+                        settlements_skipped += 1
+            conn.commit()
+        finally:
+            conn.close()
+
+        return {
+            "source": source_name,
+            "bbox": [min_lon, min_lat, max_lon, max_lat],
+            "imported_at": now_iso,
+            "roads_inserted": roads_inserted,
+            "roads_duplicates_skipped": roads_skipped,
+            "settlements_inserted": settlements_inserted,
+            "settlements_duplicates_skipped": settlements_skipped,
+            "invalid_geometries_skipped": invalid_skipped,
         }
 
     def query_location(self, latitude: float, longitude: float) -> Dict[str, Any]:
@@ -553,6 +891,20 @@ class GISService:
                 min_p2 = d
                 nearest_p2 = f["properties"]
 
+        # Nearby incidents within 15 km
+        nearby_incidents: List[Dict[str, Any]] = []
+        for f in self._get_table_point_features("incidents"):
+            lon2, lat2 = f["geometry"]["coordinates"]
+            d_km = haversine_km(latitude, longitude, lat2, lon2)
+            if d_km <= 15.0:
+                item = dict(f["properties"])
+                item["id"] = f["id"]
+                item["distance_km"] = d_km
+                nearby_incidents.append(item)
+        nearby_incidents.sort(key=lambda x: x["distance_km"])
+
+        exposure = self.get_proximity_exposure(latitude, longitude, radius_km=5.0, limit=10)
+
         return {
             "latitude": latitude,
             "longitude": longitude,
@@ -561,7 +913,8 @@ class GISService:
             "dynamic_risk": nearest_risk,
             "susceptibility": nearest_p2,
             "satellite_detections": intersecting_p1,
-            "incidents": [],
+            "incidents": nearby_incidents[:10],
+            "proximity_exposure": exposure,
         }
 
     def get_summary(self) -> Dict[str, Any]:

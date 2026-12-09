@@ -212,8 +212,8 @@
         box.textContent = 'No HIGH or CRITICAL hotspots match current filters.';
         return;
       }
-      box.innerHTML = h.hotspots.map(pt =>
-        `<div style="margin-bottom:0.35rem;">• <strong>${pt.location_name || pt.location_id}</strong> (${pt.state || 'N/A'}) — <strong style="color:${riskColors[pt.risk_category]}">${pt.risk_category}</strong> (${pt.risk_score}/100)</div>`
+      box.innerHTML = h.hotspots.map((pt, idx) =>
+        `<div style="margin-bottom:0.35rem;cursor:pointer;" onclick="inspectLocation(${pt.coordinates[1]}, ${pt.coordinates[0]})"><strong>#${idx + 1}</strong> ${pt.location_name || pt.location_id} (${pt.state || 'N/A'}) — <strong style="color:${riskColors[pt.risk_category]}">${pt.risk_category}</strong> (${pt.risk_score}/100, comp ${pt.completeness_score !== undefined && pt.completeness_score !== null ? Math.round(pt.completeness_score * 100) + '%' : 'N/A'})</div>`
       ).join('');
     }
 
@@ -237,11 +237,16 @@
       const fc = await (await fetch(`/gis/layers/${layerId}/features?${params.toString()}`)).json();
       const geo = L.geoJSON(fc, {
         pointToLayer: (f, latlng) => {
+          if (layerId === 'vulnerable_settlements') {
+            return L.circleMarker(latlng, { radius: 5, color: '#fff', weight: 1, fillColor: '#a855f7', fillOpacity: 0.85 });
+          }
           const cat = f.properties.risk_category;
           const col = riskColors[cat] || '#38bdf8';
           return L.circleMarker(latlng, { radius: 7, color: '#fff', weight: 1.5, fillColor: col, fillOpacity: 0.85 });
         },
-        style: () => ({ color: '#ef4444', weight: 2, fillOpacity: 0.25 }),
+        style: () => layerId === 'road_features'
+          ? { color: '#eab308', weight: 2.5, opacity: 0.8 }
+          : { color: '#ef4444', weight: 2, fillOpacity: 0.25 },
         onEachFeature: (f, lyr) => {
           lyr.on('click', () => {
             const c = f.geometry.type === 'Point' ? f.geometry.coordinates : null;
@@ -285,7 +290,12 @@
       const d = await (await fetch(`/gis/location?latitude=${lat}&longitude=${lon}`)).json();
       const risk = d.dynamic_risk;
       const susc = d.susceptibility;
-      const p1 = d.satellite_detections;
+      const p1 = d.satellite_detections || [];
+      const inc = d.incidents || [];
+      const exp = d.proximity_exposure || {};
+      const expText = (exp.roads_count || exp.settlements_count)
+        ? `${exp.roads_count || 0} road(s), ${exp.settlements_count || 0} settlement(s) within ${exp.radius_km || 5} km (proximity exposure only; not confirmed impact)`
+        : 'None imported within 5 km';
       let xaiHtml = '';
       if (risk && risk.assessment_id) {
         try {
@@ -310,6 +320,8 @@
         <div><strong>Dynamic Risk:</strong> ${risk ? `${risk.risk_category} (${risk.risk_score}/100)` : 'Unavailable'}</div>
         <div><strong>Susceptibility (Phase 2):</strong> ${susc ? `${susc.susceptibility_class} (${susc.susceptibility_score})` : 'Unavailable'}</div>
         <div><strong>Satellite Detections (Phase 1):</strong> ${p1.length ? `${p1.length} feature(s)` : 'Unavailable'}</div>
+        <div><strong>Nearby Incidents (15 km):</strong> ${inc.length ? `${inc.length} report(s)` : 'None within 15 km'}</div>
+        <div><strong>Proximity Exposure:</strong> <span style="font-size:0.74rem;color:var(--muted);">${expText}</span></div>
         <div><strong>Updated:</strong> ${risk?.timestamp || susc?.timestamp || 'N/A'}</div>
         ${xaiHtml}
         <a href="/agent-ui?latitude=${d.latitude}&longitude=${d.longitude}&location_name=${encodeURIComponent(d.state || 'Selected Location')}" class="btn" style="display:block;text-align:center;text-decoration:none;margin-top:0.4rem;background:#334155;color:#f8fafc;">Ask AI Agent →</a>

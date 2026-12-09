@@ -99,5 +99,45 @@ def mask_to_geojson_polygons(
 def geometry_intersects_bbox(geom_dict: Dict[str, Any], bbox_tuple: Tuple[float, float, float, float]) -> bool:
     """Check spatial intersection between a GeoJSON geometry dict and (minx, miny, maxx, maxy)."""
     geom = shape(geom_dict)
+    if geom.is_empty or not geom.is_valid:
+        return False
     bbox_poly = box(*bbox_tuple)
     return bool(geom.intersects(bbox_poly))
+
+
+def validate_bbox_span(
+    bbox_tuple: Tuple[float, float, float, float],
+    max_lon_span: float = 15.0,
+    max_lat_span: float = 15.0,
+) -> None:
+    """Guard against oversized bounding-box queries."""
+    min_lon, min_lat, max_lon, max_lat = bbox_tuple
+    if (max_lon - min_lon) > max_lon_span or (max_lat - min_lat) > max_lat_span:
+        raise ValueError(
+            f"Bounding box too large (max span {max_lon_span}x{max_lat_span} deg). Narrow the search area."
+        )
+
+
+def validate_geojson_geometry(geom_dict: Dict[str, Any]) -> Tuple[Any, Tuple[float, float, float, float]]:
+    """Validate a GeoJSON geometry dict; raises ValueError on empty, invalid, or out-of-range WGS84 geometry."""
+    if not isinstance(geom_dict, dict) or "type" not in geom_dict or "coordinates" not in geom_dict:
+        raise ValueError("Invalid GeoJSON geometry object.")
+    geom = shape(geom_dict)
+    if geom.is_empty:
+        raise ValueError("Geometry is empty.")
+    if not geom.is_valid:
+        raise ValueError("Geometry is topologically invalid.")
+    minx, miny, maxx, maxy = geom.bounds
+    validate_coordinates(miny, minx)
+    validate_coordinates(maxy, maxx)
+    return geom, (minx, miny, maxx, maxy)
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Compute straight-line Haversine distance in kilometers between two WGS84 points."""
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return round(2.0 * r * math.asin(min(1.0, math.sqrt(a))), 3)

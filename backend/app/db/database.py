@@ -8,6 +8,24 @@ logger = logging.getLogger("geosense.db")
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DB_PATH = os.getenv("GEOSENSE_DB_PATH", os.path.join(BASE_DIR, "geosense.db"))
+DATABASE_BACKEND = os.getenv("DATABASE_BACKEND", "sqlite").strip().lower()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+
+
+def get_database_backend_info() -> Dict[str, Any]:
+    """Return honest database backend and spatial-index capability metadata."""
+    is_pg = DATABASE_BACKEND in {"postgis", "postgresql", "postgres"} and bool(DATABASE_URL)
+    return {
+        "configured_backend": DATABASE_BACKEND,
+        "active_runtime_backend": "sqlite" if not is_pg else "sqlite_with_postgis_url_configured",
+        "sqlite_path": os.path.basename(DB_PATH),
+        "postgis_spatial_index_active": False,
+        "postgis_schema_file": "app/db/postgis_schema.sql",
+        "note": (
+            "Local SQLite runtime uses B-tree bounding-box columns (min_lon/max_lon/min_lat/max_lat) "
+            "and Shapely geometry checks; PostGIS GIST spatial indexes require PostgreSQL + PostGIS."
+        ),
+    }
 
 
 def get_db_connection() -> sqlite3.Connection:
@@ -196,6 +214,50 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS road_features (
+                id TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                external_id TEXT NOT NULL,
+                name TEXT,
+                highway_type TEXT,
+                geometry_type TEXT NOT NULL,
+                srid INTEGER NOT NULL DEFAULT 4326,
+                min_lon REAL NOT NULL,
+                min_lat REAL NOT NULL,
+                max_lon REAL NOT NULL,
+                max_lat REAL NOT NULL,
+                geometry_json TEXT NOT NULL,
+                region_id TEXT,
+                properties_json TEXT NOT NULL,
+                imported_at TEXT NOT NULL,
+                UNIQUE(source, external_id)
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_road_features_bbox ON road_features(min_lon, max_lon, min_lat, max_lat)")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS vulnerable_settlements (
+                id TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                external_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                place_type TEXT,
+                population INTEGER,
+                latitude REAL NOT NULL,
+                longitude REAL NOT NULL,
+                srid INTEGER NOT NULL DEFAULT 4326,
+                region_id TEXT,
+                properties_json TEXT NOT NULL,
+                imported_at TEXT NOT NULL,
+                UNIQUE(source, external_id)
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_settlements_latlon ON vulnerable_settlements(latitude, longitude)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_risk_assessments_loc_time ON risk_assessments(location_id, assessment_time)")
         conn.commit()
         logger.info(f"Initialized SQLite database at {DB_PATH}")
     finally:

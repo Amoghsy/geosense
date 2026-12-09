@@ -94,12 +94,14 @@ def test_gis_layers_features_pagination_and_missing_layer():
     lyrs = client.get("/gis/layers")
     assert lyrs.status_code == 200
     data = lyrs.json()
-    assert data["count"] == 8
+    assert data["count"] == 10
     ids = {l["layer_id"] for l in data["layers"]}
     assert "phase1_detections" in ids
     assert "phase2_susceptibility" in ids
     assert "phase3_dynamic_risk" in ids
     assert "emergency_resources" in ids
+    assert "road_features" in ids
+    assert "vulnerable_settlements" in ids
 
     assert client.get("/gis/layers/phase3_dynamic_risk").status_code == 200
     assert client.get("/gis/layers/nonexistent_layer").status_code == 404
@@ -127,3 +129,160 @@ def test_gis_location_hotspots_and_summary():
     sm = client.get("/gis/summary")
     assert sm.status_code == 200
     assert len(sm.json()["states_supported"]) == 8
+
+
+def test_geometry_validation_bbox_limits_and_convenience_routes():
+    from app.gis.geo_utils import validate_geojson_geometry, validate_bbox_span
+
+    # Valid polygon
+    geom, bounds = validate_geojson_geometry(
+        {"type": "Polygon", "coordinates": [[[91.7, 25.2], [91.8, 25.2], [91.8, 25.3], [91.7, 25.3], [91.7, 25.2]]]}
+    )
+    assert not geom.is_empty
+    assert bounds == (91.7, 25.2, 91.8, 25.3)
+
+    # Empty geometry
+    with pytest.raises(ValueError):
+        validate_geojson_geometry({"type": "Point", "coordinates": []})
+
+    # Self-intersecting bowtie polygon
+    with pytest.raises(ValueError):
+        validate_geojson_geometry(
+            {"type": "Polygon", "coordinates": [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]]}
+        )
+
+    # Large-area bbox guard
+    with pytest.raises(ValueError):
+        validate_bbox_span((60.0, 10.0, 95.0, 35.0))
+
+    assert client.get("/gis/risk", params={"bbox": "60.0,10.0,95.0,35.0"}).status_code == 400
+    assert client.get("/gis/risk", params={"bbox": "88.0,21.0,97.5,30.0", "limit": 5}).status_code == 200
+    assert client.get("/gis/susceptibility", params={"bbox": "88.0,21.0,97.5,30.0", "limit": 5}).status_code == 200
+    assert client.get("/gis/detections", params={"bbox": "88.0,21.0,97.5,30.0", "limit": 5}).status_code == 200
+
+    # Honest SQLite backend reporting (no false PostGIS claim)
+    h = client.get("/gis/health").json()
+    assert h["database_info"]["postgis_spatial_index_active"] is False
+
+
+def test_osm_import_deduplication_and_proximity_exposure(monkeypatch):
+    import httpx
+    from app.db.database import get_db_connection
+
+    synthetic_overpass = {
+        "elements": [
+            {
+                "type": "way",
+                "id": 999001,
+                "tags": {"highway": "primary", "name": "Synthetic Test Highway SH-5"},
+                "geometry": [{"lat": 25.270, "lon": 91.730}, {"lat": 25.275, "lon": 91.735}],
+            },
+            {
+                "type": "way",
+                "id": 999002,
+                "tags": {"highway": "secondary", "name": "Synthetic Broken Road"},
+                "geometry": [{"lat": 25.270, "lon": 91.730}],  # Invalid (< 2 points)
+            },
+            {
+                "type": "node",
+                "id": 999003,
+                "lat": 25.271,
+                "lon": 91.732,
+                "tags": {"place": "village", "name": "Synthetic Sohra Village", "population": "1200"},
+            },
+        ]
+    }
+
+    class DummyResp:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return synthetic_overpass
+
+    class DummyClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, url, data=None):
+            return DummyResp()
+
+    monkeypatch.setattr(httpx, "AsyncClient", DummyClient)
+
+    # Clean up any prior synthetic test rows first
+    conn = get_db_connection()
+    conn.execute("DELETE FROM road_features WHERE external_id IN ('way/999001', 'way/999002')")
+    conn.execute("DELETE FROM vulnerable_settlements WHERE external_id = 'node/999003'")
+    conn.commit()
+    conn.close()
+
+    r1 = client.post("/gis/import-osm-infrastructure", params={"bbox": "91.70,25.25,91.76,25.30"})
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["roads_inserted"] == 1
+    assert d1["settlements_inserted"] == 1
+    assert d1["invalid_geometries_skipped"] == 1
+
+    # Duplicate import must skip duplicates cleanly via UNIQUE constraint
+    r2 = client.post("/gis/import-osm-infrastructure", params={"bbox": "91.70,25.25,91.76,25.30"})
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["roads_inserted"] == 0
+    assert d2["roads_duplicates_skipped"] == 1
+    assert d2["settlements_inserted"] == 0
+    assert d2["settlements_duplicates_skipped"] == 1
+
+    # Proximity-based exposure query
+    exp = client.get("/gis/exposure", params={"latitude": 25.271, "longitude": 91.732, "radius_km": 3.0})
+    assert exp.status_code == 200
+    ed = exp.json()
+    assert ed["exposure_classification"] == "proximity_based_exposure_only_not_confirmed_impact"
+    assert ed["roads_count"] >= 1
+    assert ed["settlements_count"] >= 1
+
+    # Clean up synthetic test rows
+    conn = get_db_connection()
+    conn.execute("DELETE FROM road_features WHERE external_id IN ('way/999001', 'way/999002')")
+    conn.execute("DELETE FROM vulnerable_settlements WHERE external_id = 'node/999003'")
+    conn.commit()
+    conn.close()
+
+
+def test_hotspot_ordering_by_risk_and_freshness(monkeypatch):
+    from app.services.gis_service import gis_service
+
+    fake_feats = [
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [91.8, 25.5]},
+            "properties": {
+                "location_id": "loc_a", "location_name": "Loc A", "region": "Meghalaya",
+                "risk_score": 60.0, "risk_category": "HIGH", "completeness_score": 0.8,
+                "timestamp": "2026-12-01T10:00:00Z",
+            },
+        },
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [91.9, 25.6]},
+            "properties": {
+                "location_id": "loc_b", "location_name": "Loc B", "region": "Meghalaya",
+                "risk_score": 82.0, "risk_category": "CRITICAL", "completeness_score": 1.0,
+                "timestamp": "2026-12-02T10:00:00Z",
+            },
+        },
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [91.7, 25.3]},
+            "properties": {
+                "location_id": "loc_c", "location_name": "Loc C", "region": "Meghalaya",
+                "risk_score": 60.0, "risk_category": "HIGH", "completeness_score": 0.9,
+                "timestamp": "2026-12-03T10:00:00Z",
+            },
+        },
+    ]
+    monkeypatch.setattr(gis_service, "_get_phase3_risk_features", lambda kind="risk": fake_feats)
+    hs = gis_service.get_hotspots(state="Meghalaya")
+    ids = [h["location_id"] for h in hs["hotspots"]]
+    assert ids == ["loc_b", "loc_c", "loc_a"]

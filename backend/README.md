@@ -390,19 +390,23 @@ Phase 3 fuses live Open-Meteo weather, 30-day historical rainfall, Antecedent We
 Phase 4 unifies Phases 1–3 into a spatial GIS layer management system and an interactive Leaflet dashboard.
 
 ### GIS Architecture & Storage:
-- **Spatial Processing (`app/gis/geo_utils.py`):** `pyproj` CRS reprojection to `EPSG:4326`, `shapely` bounding-box & point-in-polygon intersection, and `rasterio.features.shapes` mask-to-polygon extraction for Phase 1 GeoTIFFs.
-- **Database & PostGIS (`app/db/database.py` & `app/db/postgis_schema.sql`):** Spatial tables (`gis_layers`, `gis_features` with bounding-box indexes, `incidents`, `emergency_resources`) in SQLite `geosense.db`, plus a ready-to-run PostgreSQL/PostGIS schema (`GIST` indexes, `SRID 4326`).
+- **Spatial Processing (`app/gis/geo_utils.py`):** `pyproj` CRS reprojection to `EPSG:4326`, `shapely` bounding-box & point-in-polygon intersection, geometry validity & span guards (`validate_geojson_geometry`, `validate_bbox_span`), `haversine_km`, and `rasterio.features.shapes` mask-to-polygon extraction for Phase 1 GeoTIFFs.
+- **Database & PostGIS (`app/db/database.py` & `app/db/postgis_schema.sql`):** Local development defaults to SQLite (`geosense.db`) using B-tree bounding-box columns (`min_lon`, `max_lon`, `min_lat`, `max_lat`) and Shapely intersection checks — SQLite does **not** provide PostGIS `GIST` spatial indexing (`postgis_spatial_index_active: false` in `/gis/health`). Production PostgreSQL/PostGIS DDL (`SRID 4326`, `GIST` indexes, `UNIQUE(source, external_id)` deduplication) is provided in `app/db/postgis_schema.sql` (`DATABASE_BACKEND=postgis`, `DATABASE_URL=...`).
+- **Roads & Vulnerable Settlements (OSM Overpass):** `POST /gis/import-osm-infrastructure?bbox=min_lon,min_lat,max_lon,max_lat` imports primary/secondary/tertiary highways (`road_features`) and villages/towns/hamlets (`vulnerable_settlements`) from OpenStreetMap Overpass API (`ODbL`) with geometry validation, provenance, and `UNIQUE(source, external_id)` deduplication. `GET /gis/exposure` reports proximity-based exposure only — **not** confirmed landslide impact.
 - **Authentic Geographic Boundaries (`app/data/ne_india_states.geojson`):** Simplified ADM1 state boundaries for all 8 North Eastern India states sourced from **geoBoundaries gbOpen IND ADM1** (License: CC BY 2.5 IN). District boundaries are explicitly marked unavailable rather than fabricated.
 - **Map Tiles:** OpenStreetMap standard tiles (`© OpenStreetMap contributors`).
 
 ### Phase 4 GIS Endpoints & Dashboard:
 - **Interactive GIS Dashboard:** `http://localhost:8000/gis-ui`
-- `GET /gis/health` — GIS backend & spatial dataset status
-- `GET /gis/layers` & `GET /gis/layers/{layer_id}` — Unified layer catalog (Phase 1–3, terrain, incidents, emergency resources)
+- `GET /gis/health` — GIS backend, SQLite/PostGIS status & spatial dataset check
+- `GET /gis/layers` & `GET /gis/layers/{layer_id}` — Unified 10-layer catalog (Phase 1–3, terrain, incidents, emergency resources, OSM roads & settlements)
 - `GET /gis/layers/{layer_id}/features` — Paginated GeoJSON FeatureCollection with `bbox`, `region`, `risk_category`, `start_date`, `end_date` filters
+- `GET /gis/risk`, `GET /gis/susceptibility`, `GET /gis/detections` — Convenience bounding-box GeoJSON endpoints for Phases 1–3
 - `GET /gis/regions/states` & `GET /gis/regions/districts`
-- `GET /gis/hotspots` — Elevated (`HIGH` / `CRITICAL`) Phase 3 grid locations
-- `GET /gis/location` — Spatial query returning state + nearest/intersecting Phase 1–3 data
+- `GET /gis/hotspots` — Elevated (`HIGH` / `CRITICAL`) Phase 3 grid locations ranked by `risk_score DESC, assessment_time DESC`
+- `GET /gis/location` — Spatial query returning state, nearest/intersecting Phase 1–3 data, nearby incidents, and proximity exposure
+- `GET /gis/exposure` — Proximity-based road & settlement exposure within `radius_km`
+- `POST /gis/import-osm-infrastructure` — Reproducible Overpass API import for roads & settlements
 - `GET /gis/summary` — Real counts from stored assessments and detections
 
 

@@ -8,6 +8,7 @@ class GISHealthResponse(BaseModel):
     database_backend: str
     postgis_schema_available: bool = True
     ne_india_states_loaded: bool = True
+    database_info: Optional[Dict[str, Any]] = None
 
 
 class GISLayerMetadata(BaseModel):
@@ -54,6 +55,30 @@ class GISLocationResponse(BaseModel):
     susceptibility: Optional[Dict[str, Any]] = None
     satellite_detections: List[Dict[str, Any]] = Field(default_factory=list)
     incidents: List[Dict[str, Any]] = Field(default_factory=list)
+    proximity_exposure: Optional[Dict[str, Any]] = None
+
+
+class GISExposureResponse(BaseModel):
+    latitude: float
+    longitude: float
+    radius_km: float
+    exposure_classification: str
+    disclaimer: str
+    roads_count: int
+    settlements_count: int
+    roads: List[Dict[str, Any]] = Field(default_factory=list)
+    settlements: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class OSMInfrastructureImportResponse(BaseModel):
+    source: str
+    bbox: List[float]
+    imported_at: str
+    roads_inserted: int
+    roads_duplicates_skipped: int
+    settlements_inserted: int
+    settlements_duplicates_skipped: int
+    invalid_geometries_skipped: int
 
 
 class GISSummaryResponse(BaseModel):

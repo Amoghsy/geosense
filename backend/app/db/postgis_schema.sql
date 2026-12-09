@@ -53,3 +53,51 @@ CREATE TABLE IF NOT EXISTS emergency_resources (
 );
 
 CREATE INDEX IF NOT EXISTS idx_emergency_resources_geom ON emergency_resources USING GIST (geom);
+
+CREATE TABLE IF NOT EXISTS risk_assessments (
+    id TEXT PRIMARY KEY,
+    location_id TEXT NOT NULL,
+    geom GEOMETRY(Point, 4326) NOT NULL,
+    risk_score DOUBLE PRECISION,
+    risk_category TEXT NOT NULL,
+    factor_scores_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    factor_weights_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    missing_factors_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    explanation TEXT NOT NULL,
+    assessment_time TIMESTAMPTZ NOT NULL,
+    completeness_score DOUBLE PRECISION NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_risk_assessments_geom ON risk_assessments USING GIST (geom);
+CREATE INDEX IF NOT EXISTS idx_risk_assessments_loc_time ON risk_assessments (location_id, assessment_time DESC);
+
+CREATE TABLE IF NOT EXISTS road_features (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    name TEXT,
+    highway_type TEXT,
+    geom GEOMETRY(Geometry, 4326) NOT NULL,
+    region_id TEXT,
+    properties_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(source, external_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_road_features_geom ON road_features USING GIST (geom);
+
+CREATE TABLE IF NOT EXISTS vulnerable_settlements (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    place_type TEXT,
+    population INTEGER,
+    geom GEOMETRY(Point, 4326) NOT NULL,
+    region_id TEXT,
+    properties_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(source, external_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vulnerable_settlements_geom ON vulnerable_settlements USING GIST (geom);

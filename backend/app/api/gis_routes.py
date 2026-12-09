@@ -10,20 +10,24 @@ from app.schemas.gis_schema import (
     GISHotspotSummary,
     GISLocationResponse,
     GISSummaryResponse,
+    GISExposureResponse,
+    OSMInfrastructureImportResponse,
 )
 from app.services.gis_service import gis_service, STATES_GEOJSON_PATH
-from app.db.database import DB_PATH
+from app.db.database import DB_PATH, get_database_backend_info
 
 router = APIRouter(prefix="/gis", tags=["Phase 4 — GIS & Spatial Mapping"])
 
 
 @router.get("/health", response_model=GISHealthResponse, summary="GIS Module Health")
 async def gis_health():
+    db_info = get_database_backend_info()
     return GISHealthResponse(
         status="healthy",
         database_backend=f"SQLite ({os.path.basename(DB_PATH)}) + PostGIS schema ready",
         postgis_schema_available=True,
         ne_india_states_loaded=os.path.isfile(STATES_GEOJSON_PATH),
+        database_info=db_info,
     )
 
 
@@ -117,3 +121,66 @@ async def inspect_gis_location(
 @router.get("/summary", response_model=GISSummaryResponse, summary="Get Real GIS Summary Statistics")
 async def get_gis_summary():
     return GISSummaryResponse(**gis_service.get_summary())
+
+
+@router.get("/risk", response_model=GISFeatureCollectionResponse, summary="Query Phase 3 Risk Layer (BBox / Filters)")
+async def get_gis_risk_layer(
+    bbox: Optional[str] = Query(None, description="min_lon,min_lat,max_lon,max_lat"),
+    region: Optional[str] = Query(None),
+    risk_category: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    return await get_gis_layer_features("phase3_dynamic_risk", bbox, region, risk_category, start_date, end_date, limit, offset)
+
+
+@router.get("/susceptibility", response_model=GISFeatureCollectionResponse, summary="Query Phase 2 Susceptibility Layer (BBox / Filters)")
+async def get_gis_susceptibility_layer(
+    bbox: Optional[str] = Query(None, description="min_lon,min_lat,max_lon,max_lat"),
+    region: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    return await get_gis_layer_features("phase2_susceptibility", bbox, region, None, start_date, end_date, limit, offset)
+
+
+@router.get("/detections", response_model=GISFeatureCollectionResponse, summary="Query Phase 1 Detection Footprints (BBox / Filters)")
+async def get_gis_detections_layer(
+    bbox: Optional[str] = Query(None, description="min_lon,min_lat,max_lon,max_lat"),
+    region: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    return await get_gis_layer_features("phase1_detections", bbox, region, None, start_date, end_date, limit, offset)
+
+
+@router.get("/exposure", response_model=GISExposureResponse, summary="Proximity-Based Exposure of Roads & Settlements")
+async def get_gis_exposure(
+    latitude: float = Query(..., ge=-90.0, le=90.0),
+    longitude: float = Query(..., ge=-180.0, le=180.0),
+    radius_km: float = Query(5.0, ge=0.2, le=50.0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    try:
+        return GISExposureResponse(**gis_service.get_proximity_exposure(latitude, longitude, radius_km, limit))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post("/import-osm-infrastructure", response_model=OSMInfrastructureImportResponse, summary="Import OSM Roads & Settlements via Overpass API")
+async def import_osm_infrastructure(
+    bbox: str = Query(..., description="min_lon,min_lat,max_lon,max_lat (max 2.0x2.0 deg)"),
+):
+    try:
+        res = await gis_service.import_osm_infrastructure(bbox=bbox)
+        return OSMInfrastructureImportResponse(**res)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Overpass API error: {exc}")
