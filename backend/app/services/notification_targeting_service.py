@@ -22,9 +22,9 @@ class NotificationTargetingService:
         try:
             users = conn.execute(
                 """
-                SELECT u.user_id, u.email, u.full_name, u.role, u.assigned_state, u.assigned_district,
-                       p.email_enabled, p.push_enabled, p.preferred_state, p.preferred_district,
-                       p.latitude AS pref_lat, p.longitude AS pref_lon
+                SELECT u.user_id, u.email, u.phone, u.full_name, u.role, u.assigned_state, u.assigned_district,
+                       p.email_enabled, p.push_enabled, p.sms_enabled, p.preferred_language,
+                       p.preferred_state, p.preferred_district, p.latitude AS pref_lat, p.longitude AS pref_lon
                 FROM users u
                 LEFT JOIN notification_preferences p ON u.user_id = p.user_id
                 WHERE u.is_active = 1
@@ -63,9 +63,12 @@ class NotificationTargetingService:
                 {
                     "user_id": u["user_id"],
                     "email": u["email"],
+                    "phone": u["phone"],
                     "role": role,
                     "email_enabled": bool(1 if u["email_enabled"] is None else u["email_enabled"]),
                     "push_enabled": bool(1 if u["push_enabled"] is None else u["push_enabled"]),
+                    "sms_enabled": bool(0 if u["sms_enabled"] is None else u["sms_enabled"]),
+                    "preferred_language": (u["preferred_language"] or "en").lower(),
                     "devices": dev_by_user.get(u["user_id"], []),
                 }
             )

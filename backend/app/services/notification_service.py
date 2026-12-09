@@ -6,14 +6,17 @@ from app.db.database import get_db_connection, ensure_phase9_schema
 from app.services.notification_targeting_service import notification_targeting_service
 from app.services.email_notification_service import email_notification_service
 from app.services.fcm_service import fcm_service
+from app.services.sms_notification_service import sms_notification_service
+from app.services.alert_template_service import alert_template_service
 
 
 class NotificationService:
     """
-    Unified Notification & Delivery Tracking Service supporting ONLY:
+    Unified Notification & Delivery Tracking Service supporting:
     1. EMAIL (SMTP)
     2. FCM_PUSH (Firebase Cloud Messaging)
-    Plus persistent in-app notification centre records. (No SMS.)
+    3. SMS (Optional configurable adapter; disabled when SMS_PROVIDER=none)
+    Plus persistent in-app notification centre records.
     """
 
     def dispatch_alert(self, alert: Dict[str, Any]) -> Dict[str, Any]:
@@ -25,6 +28,7 @@ class NotificationService:
         in_app_count = 0
         email_sent = email_failed = 0
         fcm_sent = fcm_failed = 0
+        sms_sent = sms_failed = 0
 
         conn = get_db_connection()
         try:
@@ -54,9 +58,10 @@ class NotificationService:
                 in_app_count += 1
 
                 # Channel 1: EMAIL
+                lang = rec.get("preferred_language", "en")
                 if rec["email_enabled"] and rec.get("email"):
                     e_res = email_notification_service.send_alert_email(
-                        to_email=rec["email"], alert=alert, recipient_role=rec["role"]
+                        to_email=rec["email"], alert=alert, recipient_role=rec["role"], language=lang
                     )
                     conn.execute(
                         """
@@ -81,7 +86,7 @@ class NotificationService:
                 # Channel 2: FCM_PUSH
                 if rec["push_enabled"] and rec.get("devices"):
                     for dev in rec["devices"]:
-                        f_res = fcm_service.send_push(fcm_token=dev["fcm_token"], alert=alert)
+                        f_res = fcm_service.send_push(fcm_token=dev["fcm_token"], alert=alert, language=lang)
                         conn.execute(
                             """
                             INSERT INTO notification_deliveries (
@@ -102,6 +107,34 @@ class NotificationService:
                         else:
                             fcm_failed += 1
 
+                # Channel 3: Optional SMS (only when recipient opted in & provider is configured)
+                if rec.get("sms_enabled") and sms_notification_service.is_configured():
+                    s_res = sms_notification_service.send_alert_sms(
+                        to_phone=rec.get("phone"),
+                        alert=alert,
+                        recipient_role=rec["role"],
+                        language=lang,
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO notification_deliveries (
+                            delivery_id, notification_id, alert_id, recipient_user_id,
+                            channel, provider_message_id, delivery_status, provider_response,
+                            attempt_count, error_message, sent_at
+                        ) VALUES (?, ?, ?, ?, 'SMS', ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            f"del_{uuid.uuid4().hex[:12]}", nid, alert_id, uid,
+                            s_res.get("provider_message_id"), s_res["delivery_status"],
+                            s_res.get("provider_response"), s_res["attempt_count"],
+                            s_res.get("error_message"), now_iso,
+                        ),
+                    )
+                    if s_res["delivery_status"] == "SENT":
+                        sms_sent += 1
+                    else:
+                        sms_failed += 1
+
             conn.commit()
         finally:
             conn.close()
@@ -112,6 +145,7 @@ class NotificationService:
             "in_app_created": in_app_count,
             "email": {"sent": email_sent, "failed": email_failed},
             "fcm_push": {"sent": fcm_sent, "failed": fcm_failed},
+            "sms": {"sent": sms_sent, "failed": sms_failed},
         }
 
     def list_user_notifications(self, user_id: str, unread_only: bool = False) -> List[Dict[str, Any]]:
@@ -221,6 +255,8 @@ class NotificationService:
                 cur = dict(existing)
                 email_en = int(prefs["email_enabled"]) if prefs.get("email_enabled") is not None else cur["email_enabled"]
                 push_en = int(prefs["push_enabled"]) if prefs.get("push_enabled") is not None else cur["push_enabled"]
+                sms_en = int(prefs["sms_enabled"]) if prefs.get("sms_enabled") is not None else cur.get("sms_enabled", 0)
+                pref_lang = (prefs.get("preferred_language") or cur.get("preferred_language") or "en").lower()
                 st = prefs.get("preferred_state") if prefs.get("preferred_state") is not None else cur["preferred_state"]
                 dist = prefs.get("preferred_district") if prefs.get("preferred_district") is not None else cur["preferred_district"]
                 lat = prefs.get("latitude") if prefs.get("latitude") is not None else cur["latitude"]
@@ -228,22 +264,26 @@ class NotificationService:
                 conn.execute(
                     """
                     UPDATE notification_preferences
-                    SET email_enabled=?, push_enabled=?, preferred_state=?, preferred_district=?, latitude=?, longitude=?, updated_at=?
+                    SET email_enabled=?, push_enabled=?, sms_enabled=?, preferred_language=?,
+                        preferred_state=?, preferred_district=?, latitude=?, longitude=?, updated_at=?
                     WHERE user_id=?
                     """,
-                    (email_en, push_en, st, dist, lat, lon, now_iso, user_id),
+                    (email_en, push_en, sms_en, pref_lang, st, dist, lat, lon, now_iso, user_id),
                 )
             else:
                 conn.execute(
                     """
                     INSERT INTO notification_preferences (
-                        user_id, email_enabled, push_enabled, preferred_state, preferred_district, latitude, longitude, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        user_id, email_enabled, push_enabled, sms_enabled, preferred_language,
+                        preferred_state, preferred_district, latitude, longitude, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         user_id,
                         int(prefs["email_enabled"]) if prefs.get("email_enabled") is not None else 1,
                         int(prefs["push_enabled"]) if prefs.get("push_enabled") is not None else 1,
+                        int(prefs["sms_enabled"]) if prefs.get("sms_enabled") is not None else 0,
+                        (prefs.get("preferred_language") or "en").lower(),
                         prefs.get("preferred_state"),
                         prefs.get("preferred_district"),
                         prefs.get("latitude"),
@@ -256,13 +296,13 @@ class NotificationService:
         finally:
             conn.close()
 
-    def get_alert_deliveries(self, alert_id: str) -> List[Dict[str, Any]]:
+    def get_alert_deliveries(self, alert_id: str, limit: int = 100, offset: int = 0) -> List[Dict[str, Any]]:
         ensure_phase9_schema()
         conn = get_db_connection()
         try:
             rows = conn.execute(
-                "SELECT * FROM notification_deliveries WHERE alert_id = ? ORDER BY sent_at DESC",
-                (alert_id,),
+                "SELECT * FROM notification_deliveries WHERE alert_id = ? ORDER BY sent_at DESC LIMIT ? OFFSET ?",
+                (alert_id, limit, offset),
             ).fetchall()
             return [dict(r) for r in rows]
         finally:

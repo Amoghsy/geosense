@@ -13,17 +13,36 @@ from app.services.alert_approval_service import alert_approval_service
 from app.services.notification_service import notification_service
 from app.services.email_notification_service import email_notification_service
 from app.services.fcm_service import fcm_service
+from app.services.sms_notification_service import sms_notification_service
+from app.services.alert_template_service import alert_template_service, SUPPORTED_LANGUAGES
 
-router = APIRouter(tags=["Phase 9 — Alerts & Notifications (Email + FCM)"])
+router = APIRouter(tags=["Phase 9 — Alerts & Notifications (Email + FCM + Optional SMS)"])
 
 
-@router.get("/alerts/status", summary="Email & FCM Notification Channel Status")
+@router.get("/alerts/status", summary="Email, FCM & Optional SMS Channel Status")
 async def notification_channel_status():
     return {
         "email_smtp_configured": email_notification_service.is_configured(),
         "fcm_configured": fcm_service.is_configured(),
-        "supported_channels": ["EMAIL", "FCM_PUSH"],
+        "sms_provider_configured": sms_notification_service.is_configured(),
+        "sms_provider_mode": sms_notification_service.get_provider_mode(),
+        "supported_channels": ["EMAIL", "FCM_PUSH", "SMS_OPTIONAL"],
+        "supported_languages": list(SUPPORTED_LANGUAGES),
     }
+
+
+@router.get("/alerts/{alert_id}/template-preview", summary="Render Multilingual Alert Template Preview (EN/HI/KN)")
+async def preview_alert_template(
+    alert_id: str,
+    language: str = Query("en", description="en, hi, or kn"),
+    user: dict = Depends(get_current_user),
+):
+    alert = alert_approval_service.get_alert(alert_id)
+    if not alert:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found.")
+    if user["role"] == "CITIZEN" and alert["approval_status"] != "PUBLISHED":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Unpublished alerts are restricted.")
+    return alert_template_service.render(alert, recipient_role=user["role"], language=language)
 
 
 @router.post("/alerts/generate", status_code=status.HTTP_201_CREATED, summary="Generate Alert Recommendations")
@@ -81,9 +100,12 @@ async def approve_alert(
     req: AlertDecisionRequest,
     user: dict = Depends(require_roles("AUTHORITY", "ADMIN")),
 ):
-    res = alert_approval_service.approve_alert(
-        alert_id, user, admin_notes=req.admin_notes, expiry_hours=req.expiry_hours or 24
-    )
+    try:
+        res = alert_approval_service.approve_alert(
+            alert_id, user, admin_notes=req.admin_notes, expiry_hours=req.expiry_hours or 24
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     if not res:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found.")
     return res
@@ -95,7 +117,10 @@ async def reject_alert(
     req: AlertDecisionRequest,
     user: dict = Depends(require_roles("AUTHORITY", "ADMIN")),
 ):
-    res = alert_approval_service.reject_alert(alert_id, user, admin_notes=req.admin_notes)
+    try:
+        res = alert_approval_service.reject_alert(alert_id, user, admin_notes=req.admin_notes)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     if not res:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found.")
     return res
@@ -122,7 +147,10 @@ async def cancel_alert(
     req: AlertDecisionRequest,
     user: dict = Depends(require_roles("AUTHORITY", "ADMIN")),
 ):
-    res = alert_approval_service.cancel_alert(alert_id, user, admin_notes=req.admin_notes)
+    try:
+        res = alert_approval_service.cancel_alert(alert_id, user, admin_notes=req.admin_notes)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     if not res:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found.")
     return res
@@ -133,12 +161,14 @@ async def acknowledge_alert(alert_id: str, user: dict = Depends(get_current_user
     return notification_service.acknowledge_alert(alert_id, user["user_id"])
 
 
-@router.get("/alerts/{alert_id}/deliveries", summary="View Email & FCM Delivery History")
+@router.get("/alerts/{alert_id}/deliveries", summary="View Email, FCM & Optional SMS Delivery History")
 async def get_alert_deliveries(
     alert_id: str,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     user: dict = Depends(require_roles("FIELD_OFFICER", "AUTHORITY", "ADMIN")),
 ):
-    deliveries = notification_service.get_alert_deliveries(alert_id)
+    deliveries = notification_service.get_alert_deliveries(alert_id, limit=limit, offset=offset)
     return {"alert_id": alert_id, "count": len(deliveries), "deliveries": deliveries}
 
 

@@ -77,6 +77,8 @@ class AlertApprovalService:
         alert = self.get_alert(alert_id)
         if not alert:
             return None
+        if alert["approval_status"] not in {"PENDING_REVIEW", "GENERATED"}:
+            raise ValueError(f"Cannot approve alert in status '{alert['approval_status']}'.")
         now_dt = datetime.now(timezone.utc)
         now_iso = now_dt.isoformat()
         expiry_iso = (now_dt + timedelta(hours=expiry_hours)).isoformat()
@@ -108,6 +110,8 @@ class AlertApprovalService:
         alert = self.get_alert(alert_id)
         if not alert:
             return None
+        if alert["approval_status"] not in {"PENDING_REVIEW", "GENERATED", "APPROVED"}:
+            raise ValueError(f"Cannot reject alert in status '{alert['approval_status']}'.")
         now_iso = datetime.now(timezone.utc).isoformat()
         conn = get_db_connection()
         try:
@@ -135,8 +139,11 @@ class AlertApprovalService:
         alert = self.get_alert(alert_id)
         if not alert:
             return None
-        if alert["approval_status"] not in {"APPROVED", "PENDING_REVIEW"}:
-            raise ValueError(f"Cannot publish alert in status '{alert['approval_status']}'.")
+        if alert["approval_status"] != "APPROVED":
+            raise ValueError(
+                f"Cannot publish alert in status '{alert['approval_status']}'. "
+                "Human authority approval (APPROVED) is required before publishing."
+            )
 
         now_iso = datetime.now(timezone.utc).isoformat()
         conn = get_db_connection()
@@ -172,6 +179,8 @@ class AlertApprovalService:
         alert = self.get_alert(alert_id)
         if not alert:
             return None
+        if alert["approval_status"] in {"REJECTED", "CANCELLED"}:
+            raise ValueError(f"Cannot cancel alert in status '{alert['approval_status']}'.")
         now_iso = datetime.now(timezone.utc).isoformat()
         conn = get_db_connection()
         try:

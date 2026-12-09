@@ -35,6 +35,8 @@ class DeviceRegisterRequest(BaseModel):
 class NotificationPreferenceRequest(BaseModel):
     email_enabled: Optional[bool] = None
     push_enabled: Optional[bool] = None
+    sms_enabled: Optional[bool] = None
+    preferred_language: Optional[str] = Field(None, max_length=10)
     preferred_state: Optional[str] = None
     preferred_district: Optional[str] = None
     latitude: Optional[float] = Field(None, ge=-90.0, le=90.0)

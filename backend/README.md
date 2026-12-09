@@ -506,3 +506,18 @@ pytest tests/test_api.py tests/test_stac_integration.py -q
 - Phase 1 detects **currently visible** landslide evidence in optical Sentinel-2 imagery; it does not forecast future landslides (handled by Phase 3 dynamic risk).
 - Optical Sentinel-2 scenes with heavy cloud cover over the AOI cannot see the ground; increase date range or `max_cloud_cover` if no clear scene is available.
 - CPU inference on large AOIs takes several seconds; keep `aoi_radius_km` within `1.0–5.0` km for interactive responsiveness.
+
+---
+
+## 18. Phase 9 — Alerts & Notifications (Multilingual Templates, Email, FCM & Optional SMS)
+
+Phase 9 enforces a strict human-in-the-loop lifecycle: **Candidate Generation (`PENDING_REVIEW`) → Authority Approval (`APPROVED`) → Publishing (`PUBLISHED`) → Targeted Dispatch → Delivery Tracking (`SENT` vs `FAILED`) → Audit Logs**.
+
+### Key Capabilities:
+- **Strict Approval Gate (`alert_approval_service.py`):** Publishing directly from `PENDING_REVIEW`, `REJECTED`, or `CANCELLED`, or re-publishing an already `PUBLISHED` alert, is rejected with HTTP `400`.
+- **Multilingual Templates (`alert_template_service.py`):** Supports English (`en`), Hindi (`hi`), and configurable regional language (`DEFAULT_REGIONAL_LANGUAGE=kn`, Kannada default), with automatic fallback to `en` when a translation is missing. Regional translations are explicitly flagged `translation_verified: false` until reviewed.
+- **Notification Channels:**
+  - **Email (`email_notification_service.py`):** SMTP via `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, with bounded retries, exponential backoff, and redacted email logging.
+  - **FCM Push (`fcm_service.py`):** Firebase Admin SDK with automatic deactivation of invalid/expired device tokens.
+  - **Optional SMS Adapter (`sms_notification_service.py`):** Disabled by default (`SMS_PROVIDER=none`, never simulates success when unconfigured). Supports `twilio` (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`) or test-only `mock`, with E.164 normalization and masked phone logging.
+- **Endpoints:** `GET /alerts/status`, `POST /alerts/generate`, `GET /alerts`, `GET /alerts/{alert_id}`, `GET /alerts/{alert_id}/template-preview`, `POST /alerts/{alert_id}/approve`, `POST /alerts/{alert_id}/reject`, `POST /alerts/{alert_id}/publish`, `POST /alerts/{alert_id}/cancel`, `GET /alerts/{alert_id}/deliveries?limit=&offset=`, `GET /notifications`, `PATCH /notifications/{id}/read`, `POST /notifications/devices/register`, `PATCH /notifications/preferences`.

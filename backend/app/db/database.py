@@ -901,6 +901,8 @@ def ensure_phase9_schema() -> None:
                 user_id TEXT PRIMARY KEY,
                 email_enabled INTEGER NOT NULL DEFAULT 1,
                 push_enabled INTEGER NOT NULL DEFAULT 1,
+                sms_enabled INTEGER NOT NULL DEFAULT 0,
+                preferred_language TEXT NOT NULL DEFAULT 'en',
                 preferred_state TEXT,
                 preferred_district TEXT,
                 latitude REAL,
@@ -909,6 +911,11 @@ def ensure_phase9_schema() -> None:
             )
             """
         )
+        pref_cols = {r[1] for r in conn.execute("PRAGMA table_info(notification_preferences)").fetchall()}
+        if "sms_enabled" not in pref_cols:
+            conn.execute("ALTER TABLE notification_preferences ADD COLUMN sms_enabled INTEGER NOT NULL DEFAULT 0")
+        if "preferred_language" not in pref_cols:
+            conn.execute("ALTER TABLE notification_preferences ADD COLUMN preferred_language TEXT NOT NULL DEFAULT 'en'")
 
         conn.execute(
             """

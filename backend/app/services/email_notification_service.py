@@ -1,14 +1,24 @@
 import os
 import re
+import time
 import smtplib
 import logging
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Tuple, Optional
+
+from app.services.alert_template_service import alert_template_service
 
 logger = logging.getLogger("geosense.email_service")
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _mask_email(addr: str) -> str:
+    if "@" not in addr:
+        return "***"
+    local, dom = addr.split("@", 1)
+    return f"{local[:1]}***@{dom}"
 
 
 class EmailNotificationService:
@@ -24,50 +34,21 @@ class EmailNotificationService:
     def validate_email(self, addr: str) -> bool:
         return bool(addr and EMAIL_REGEX.match(addr.strip()))
 
-    def render_template(self, alert: Dict[str, Any], recipient_role: str) -> Tuple[str, str, str]:
-        sev = alert.get("severity", "ADVISORY")
-        title = alert.get("title", "GeoSense Alert")
-        loc = alert.get("location_name") or alert.get("location_id") or "North Eastern India"
-        state = alert.get("state") or "N/A"
-        district = alert.get("district") or "N/A"
-        desc = alert.get("description", "")
-        issued = alert.get("published_at") or alert.get("created_at") or "N/A"
-        expiry = alert.get("expiry_at") or "Not specified"
-        source = alert.get("source", "GeoSense Early-Warning System")
-
-        role_upper = recipient_role.upper()
-        if role_upper == "CITIZEN":
-            role_note = "Public Safety Advisory: Follow official NDMA/SDMA instructions and avoid unstable slopes."
-        elif role_upper == "FIELD_OFFICER":
-            role_note = "Field Officer Action: Review assigned corridor, verify conditions on site, and acknowledge in GeoSense."
-        else:
-            role_note = "Authority Briefing: Review delivery logs and coordinate district response resources as required."
-
-        subject = f"[GeoSense {sev}] {title} — {loc}"
-        text_body = (
-            f"{subject}\n\n"
-            f"Severity: {sev}\nLocation: {loc} ({district}, {state})\n"
-            f"Issued: {issued}\nExpires: {expiry}\nSource: {source}\n\n"
-            f"{desc}\n\n{role_note}\n"
-            "View full details in the GeoSense application."
-        )
-        html_body = (
-            f"<div style='font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #cbd5e1;border-radius:8px;padding:16px;'>"
-            f"<h2 style='color:#0f172a;margin-top:0;'>GeoSense {sev}: {title}</h2>"
-            f"<p><strong>Location:</strong> {loc} ({district}, {state})<br>"
-            f"<strong>Issued:</strong> {issued}<br><strong>Expires:</strong> {expiry}<br>"
-            f"<strong>Source:</strong> {source}</p>"
-            f"<p style='background:#f8fafc;padding:12px;border-radius:6px;'>{desc}</p>"
-            f"<p style='color:#334155;font-size:13px;'>{role_note}</p>"
-            f"</div>"
-        )
-        return subject, text_body, html_body
+    def render_template(
+        self,
+        alert: Dict[str, Any],
+        recipient_role: str,
+        language: Optional[str] = None,
+    ) -> Tuple[str, str, str]:
+        rendered = alert_template_service.render(alert, recipient_role=recipient_role, language=language)
+        return rendered["subject"], rendered["text_body"], rendered["html_body"]
 
     def send_alert_email(
         self,
         to_email: str,
         alert: Dict[str, Any],
         recipient_role: str = "CITIZEN",
+        language: Optional[str] = None,
         max_retries: int = 2,
     ) -> Dict[str, Any]:
         if not self.validate_email(to_email):
@@ -95,7 +76,7 @@ class EmailNotificationService:
         from_email = os.getenv("SMTP_FROM_EMAIL", "")
         use_tls = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
 
-        subject, text_body, html_body = self.render_template(alert, recipient_role)
+        subject, text_body, html_body = self.render_template(alert, recipient_role, language=language)
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
         msg["From"] = from_email
@@ -121,7 +102,9 @@ class EmailNotificationService:
                 }
             except Exception as exc:
                 last_err = str(exc)
-                logger.warning(f"SMTP attempt {attempt} failed for {to_email}: {exc}")
+                logger.warning(f"SMTP attempt {attempt} failed for {_mask_email(to_email)}: {exc}")
+                if attempt < max_retries:
+                    time.sleep(0.15 * (2 ** (attempt - 1)))
 
         return {
             "delivery_status": "FAILED",

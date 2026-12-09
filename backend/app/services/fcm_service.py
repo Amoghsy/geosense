@@ -1,8 +1,10 @@
 import os
+import time
 import logging
 from typing import Dict, Any, Optional
 
 from app.db.database import get_db_connection
+from app.services.alert_template_service import alert_template_service
 
 logger = logging.getLogger("geosense.fcm_service")
 
@@ -89,6 +91,7 @@ class FCMService:
         self,
         fcm_token: str,
         alert: Dict[str, Any],
+        language: Optional[str] = None,
         max_retries: int = 2,
     ) -> Dict[str, Any]:
         if not FIREBASE_SDK_AVAILABLE:
@@ -109,10 +112,11 @@ class FCMService:
                 "error_message": "FIREBASE_CREDENTIALS_PATH / GOOGLE_APPLICATION_CREDENTIALS not configured.",
             }
 
+        rendered = alert_template_service.render(alert, recipient_role="CITIZEN", language=language)
         msg = messaging.Message(
             notification=messaging.Notification(
-                title=f"[{alert.get('severity', 'ADVISORY')}] {alert.get('title', 'GeoSense Alert')}",
-                body=(alert.get("description") or "")[:180],
+                title=rendered["push_title"],
+                body=rendered["push_body"],
             ),
             data={
                 "alert_id": str(alert.get("alert_id", "")),

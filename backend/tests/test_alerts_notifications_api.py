@@ -160,3 +160,150 @@ def test_unconfigured_smtp_and_fcm_graceful_failure():
     assert e_res["delivery_status"] == "FAILED"
     f_res = fcm_service.send_push("fake_token_1234567890", {"alert_id": "a1", "title": "Test"})
     assert f_res["delivery_status"] == "FAILED"
+
+
+def test_multilingual_templates_and_fallback():
+    from app.services.alert_template_service import alert_template_service
+
+    sample = {
+        "alert_id": "alr_tpl_1",
+        "severity": "CRITICAL",
+        "title": "Heavy Rainfall Landslide Warning",
+        "location_name": "Cherrapunji",
+        "state": "Meghalaya",
+        "district": "East Khasi Hills",
+        "description": "95mm observed rainfall in 24h.",
+        "published_at": "2026-12-09T18:00:00Z",
+        "approval_status": "PUBLISHED",
+        "is_official_public_warning": 1,
+    }
+    en = alert_template_service.render(sample, "CITIZEN", "en")
+    assert en["language"] == "en"
+    assert en["fallback_used"] is False
+    assert en["translation_verified"] is True
+    assert "Cherrapunji" in en["text_body"]
+
+    hi = alert_template_service.render(sample, "CITIZEN", "hi")
+    assert hi["language"] == "hi"
+    assert hi["fallback_used"] is False
+    assert hi["translation_verified"] is False
+    assert "चेतावनी" in hi["text_body"]
+    assert "Cherrapunji" in hi["text_body"]
+
+    kn = alert_template_service.render(sample, "CITIZEN", "kn")
+    assert kn["language"] == "kn"
+    assert kn["fallback_used"] is False
+    assert "ಎಚ್ಚರಿಕೆ" in kn["text_body"]
+    assert "Cherrapunji" in kn["text_body"]
+
+    fb = alert_template_service.render(sample, "CITIZEN", "xx_unknown")
+    assert fb["language"] == "en"
+    assert fb["fallback_used"] is True
+
+
+def test_approval_gate_rejection_cancellation_and_sms_partial_failure(monkeypatch):
+    from app.services.sms_notification_service import sms_notification_service
+    from app.db.database import get_db_connection
+
+    suf = uuid.uuid4().hex[:6]
+    cit = client.post(
+        "/auth/register",
+        json={
+            "email": f"cit2_{suf}@geosense.in",
+            "password": "Password123!",
+            "full_name": "Citizen Two",
+            "phone": "9863001482",
+            "role": "CITIZEN",
+        },
+    ).json()
+    cit_hdr = {"Authorization": f"Bearer {cit['access_token']}"}
+    auth = client.post(
+        "/auth/register",
+        json={
+            "email": f"auth2_{suf}@geosense.in",
+            "password": "Password123!",
+            "full_name": "Authority Two",
+            "role": "AUTHORITY",
+            "provision_secret": ADMIN_PROVISION_SECRET,
+        },
+    ).json()
+    auth_hdr = {"Authorization": f"Bearer {auth['access_token']}"}
+
+    # Citizen enables SMS + Hindi language + registers FCM
+    client.patch(
+        "/notifications/preferences",
+        headers=cit_hdr,
+        json={"email_enabled": True, "push_enabled": True, "sms_enabled": True, "preferred_language": "hi", "preferred_state": "Meghalaya"},
+    )
+    client.post(
+        "/notifications/devices/register",
+        headers=cit_hdr,
+        json={"fcm_token": f"tok_{suf}_abcdef123456", "platform": "android"},
+    )
+
+    ref = datetime.now(timezone.utc)
+    bundle = {
+        "location_id": f"loc_gate_{suf}", "latitude": 25.27, "longitude": 91.73,
+        "reference_time_utc": ref.isoformat(), "retrieved_at": ref.isoformat(),
+        "cached": False, "sources": ["Synthetic Fixture"],
+        "current": {"observation_time": ref.isoformat(), "is_stale": False},
+        "observed_hourly": {ref - timedelta(hours=i): 5.0 for i in range(24)},
+        "forecast_hourly": {ref + timedelta(hours=i + 1): 4.0 for i in range(24)},
+        "warnings": [],
+    }
+    rain = analyze_rainfall(bundle, persist=False)
+    assess = compute_dynamic_risk(25.27, 91.73, f"loc_gate_{suf}", "Sohra Gate Test", bundle, rain, elevation_m=1480.0, slope_deg=35.0, persist=True)
+    aid = assess["assessment_id"]
+
+    alerts = client.post("/alerts/generate", json={"assessment_id": aid}, headers=auth_hdr).json()["alerts"]
+    al_id = alerts[0]["alert_id"]
+
+    # 1. Publishing directly from PENDING_REVIEW must be rejected (400)
+    bypass = client.post(f"/alerts/{al_id}/publish", json={}, headers=auth_hdr)
+    assert bypass.status_code == 400
+    assert "approval" in bypass.json()["detail"].lower()
+
+    # 2. Unconfigured SMS must NEVER succeed
+    monkeypatch.setenv("SMS_PROVIDER", "none")
+    assert sms_notification_service.is_configured() is False
+    assert sms_notification_service.send_alert_sms("+919863001482", {"alert_id": al_id})["delivery_status"] == "FAILED"
+    assert sms_notification_service.send_alert_sms("bad-phone", {"alert_id": al_id})["provider_response"] == "INVALID_PHONE"
+
+    # 3. Approve then publish with partial multi-channel failure (Email SENT, FCM FAILED, Mock SMS SENT)
+    assert client.post(f"/alerts/{al_id}/approve", json={"admin_notes": "Verified"}, headers=auth_hdr).status_code == 200
+    monkeypatch.setenv("SMS_PROVIDER", "mock")
+
+    with patch.object(
+        email_notification_service,
+        "send_alert_email",
+        return_value={"delivery_status": "SENT", "attempt_count": 1, "provider_message_id": "m_e", "provider_response": "250 OK", "error_message": None},
+    ), patch.object(
+        fcm_service,
+        "send_push",
+        return_value={"delivery_status": "FAILED", "attempt_count": 2, "provider_message_id": None, "provider_response": "FCM_TIMEOUT", "error_message": "Timeout"},
+    ):
+        pub = client.post(f"/alerts/{al_id}/publish", json={}, headers=auth_hdr)
+        assert pub.status_code == 200
+        ds = pub.json()["delivery_summary"]
+        assert ds["email"]["sent"] >= 1
+        assert ds["fcm_push"]["failed"] >= 1
+        assert ds["sms"]["sent"] >= 1
+
+    # 4. Duplicate publish must be rejected (400)
+    assert client.post(f"/alerts/{al_id}/publish", json={}, headers=auth_hdr).status_code == 400
+
+    # 5. Template preview endpoint & delivery pagination
+    prev = client.get(f"/alerts/{al_id}/template-preview?language=kn", headers=cit_hdr)
+    assert prev.status_code == 200
+    assert prev.json()["language"] == "kn"
+
+    dels_page = client.get(f"/alerts/{al_id}/deliveries?limit=2&offset=0", headers=auth_hdr)
+    assert dels_page.status_code == 200
+    assert dels_page.json()["count"] <= 2
+
+    # 6. Audit logs contain ALERT_APPROVED & ALERT_PUBLISHED
+    conn = get_db_connection()
+    aud = conn.execute("SELECT action FROM audit_logs WHERE target_id = ?", (al_id,)).fetchall()
+    conn.close()
+    actions = {r["action"] for r in aud}
+    assert {"ALERT_APPROVED", "ALERT_PUBLISHED"}.issubset(actions)
