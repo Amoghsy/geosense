@@ -521,3 +521,21 @@ Phase 9 enforces a strict human-in-the-loop lifecycle: **Candidate Generation (`
   - **FCM Push (`fcm_service.py`):** Firebase Admin SDK with automatic deactivation of invalid/expired device tokens.
   - **Optional SMS Adapter (`sms_notification_service.py`):** Disabled by default (`SMS_PROVIDER=none`, never simulates success when unconfigured). Supports `twilio` (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`) or test-only `mock`, with E.164 normalization and masked phone logging.
 - **Endpoints:** `GET /alerts/status`, `POST /alerts/generate`, `GET /alerts`, `GET /alerts/{alert_id}`, `GET /alerts/{alert_id}/template-preview`, `POST /alerts/{alert_id}/approve`, `POST /alerts/{alert_id}/reject`, `POST /alerts/{alert_id}/publish`, `POST /alerts/{alert_id}/cancel`, `GET /alerts/{alert_id}/deliveries?limit=&offset=`, `GET /notifications`, `PATCH /notifications/{id}/read`, `POST /notifications/devices/register`, `PATCH /notifications/preferences`.
+
+---
+
+## 19. Phase 10 — Evaluation, Robustness & CI
+
+Phase 10 provides a reproducible evaluation framework (`backend/evaluation/`) and GitHub Actions CI (`.github/workflows/ci.yml`).
+
+### Running the Evaluation Suite:
+```powershell
+cd backend
+python -m evaluation.run_all
+pytest tests/test_evaluation_phase10.py -q
+```
+Outputs are saved to `backend/evaluation/EVALUATION_REPORT.md` and `backend/evaluation/results/` (`evaluation_summary.json`, `weight_sensitivity.csv`, `confusion_matrix.png`, `weight_sensitivity.png`, `api_latency_percentiles.png`).
+
+### Scope & Limitations:
+- Satellite segmentation and historical backtesting in `evaluation/` use **explicitly labeled synthetic/curated benchmark fixtures** (`seed=42`) because official GSI/NDMA landslide event inventories and labeled Sentinel-2 landslide test masks are not bundled in the repository.
+- CI runs the fast, mocked backend test suite on Python 3.11 and 3.12 plus the mobile `npx tsc --noEmit` check without requiring live provider credentials or downloading multi-GB model checkpoints.

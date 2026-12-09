@@ -1,0 +1,628 @@
+{
+  "generated_at": "2026-12-09T18:52:54.801814+00:00",
+  "python_version": "3.12.10",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "seed": 42,
+  "satellite_segmentation": {
+    "experiment": "satellite_segmentation_evaluation",
+    "is_synthetic_fixture": true,
+    "dataset_id": "synthetic_128x128_nodata_fixture_v1",
+    "threshold_selected": 0.5,
+    "threshold_rationale": "Default binary probability cutoff (0.5) matching Phase 1 inference postprocessing.",
+    "limitation": "Real-world labeled Sentinel-2 landslide ground-truth masks are not present in the repo.",
+    "aggregate": {
+      "confusion_matrix": {
+        "tp": 3786,
+        "fp": 651,
+        "tn": 42340,
+        "fn": 71
+      },
+      "iou": 0.8398,
+      "precision": 0.8533,
+      "recall": 0.9816,
+      "f1_score": 0.913
+    },
+    "scenes": [
+      {
+        "scene_id": "synthetic_scene_1",
+        "threshold": 0.5,
+        "valid_pixels": 15616,
+        "excluded_nodata_pixels": 768,
+        "positive_ground_truth_ratio": 0.04,
+        "confusion_matrix": {
+          "tp": 611,
+          "fp": 221,
+          "tn": 14770,
+          "fn": 14
+        },
+        "iou": 0.7222,
+        "precision": 0.7344,
+        "recall": 0.9776,
+        "f1_score": 0.8387
+      },
+      {
+        "scene_id": "synthetic_scene_2",
+        "threshold": 0.5,
+        "valid_pixels": 15616,
+        "excluded_nodata_pixels": 768,
+        "positive_ground_truth_ratio": 0.083,
+        "confusion_matrix": {
+          "tp": 1267,
+          "fp": 229,
+          "tn": 14091,
+          "fn": 29
+        },
+        "iou": 0.8308,
+        "precision": 0.8469,
+        "recall": 0.9776,
+        "f1_score": 0.9076
+      },
+      {
+        "scene_id": "synthetic_scene_3",
+        "threshold": 0.5,
+        "valid_pixels": 15616,
+        "excluded_nodata_pixels": 768,
+        "positive_ground_truth_ratio": 0.124,
+        "confusion_matrix": {
+          "tp": 1908,
+          "fp": 201,
+          "tn": 13479,
+          "fn": 28
+        },
+        "iou": 0.8928,
+        "precision": 0.9047,
+        "recall": 0.9855,
+        "f1_score": 0.9434
+      }
+    ]
+  },
+  "historical_backtest": {
+    "experiment": "historical_event_backtesting",
+    "is_synthetic_fixture": true,
+    "dataset_id": "curated_ne_india_8_episodes_v1",
+    "temporal_leakage_guard": "Strictly enforces observed_hourly <= reference_time_utc and forecast_hourly > reference_time_utc.",
+    "hit_rate_high_or_critical": 1.0,
+    "false_alarm_rate": 0.0,
+    "classification_metrics": {
+      "total_samples": 8,
+      "labels": [
+        "LOW",
+        "MODERATE",
+        "HIGH",
+        "CRITICAL"
+      ],
+      "confusion_matrix": [
+        [
+          3,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          2
+        ]
+      ],
+      "per_class": {
+        "LOW": {
+          "support": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0
+        },
+        "MODERATE": {
+          "support": 2,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0
+        },
+        "HIGH": {
+          "support": 1,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1_score": 0.0
+        },
+        "CRITICAL": {
+          "support": 2,
+          "precision": 0.6667,
+          "recall": 1.0,
+          "f1_score": 0.8
+        }
+      },
+      "accuracy": 0.875,
+      "macro_f1": 0.7
+    },
+    "events": [
+      {
+        "event_id": "ep_sohra_monsoon_1",
+        "date": "2026-07-15T12:00:00+00:00",
+        "region": "Cherrapunji, Meghalaya",
+        "observed_24h_mm": 192.0,
+        "forecast_24h_mm": 96.0,
+        "soil_moisture_m3_m3": 0.43,
+        "risk_score": 90.78,
+        "predicted_category": "CRITICAL",
+        "expected_category": "CRITICAL",
+        "completeness": 0.6,
+        "ground_truth_source": "synthetic_curated_benchmark_not_official_inventory"
+      },
+      {
+        "event_id": "ep_sohra_monsoon_2",
+        "date": "2026-07-16T12:00:00+00:00",
+        "region": "Mawsynram, Meghalaya",
+        "observed_24h_mm": 168.0,
+        "forecast_24h_mm": 84.0,
+        "soil_moisture_m3_m3": 0.41,
+        "risk_score": 86.83,
+        "predicted_category": "CRITICAL",
+        "expected_category": "CRITICAL",
+        "completeness": 0.6,
+        "ground_truth_source": "synthetic_curated_benchmark_not_official_inventory"
+      },
+      {
+        "event_id": "ep_gangtok_rain_1",
+        "date": "2026-07-17T12:00:00+00:00",
+        "region": "Gangtok, Sikkim",
+        "observed_24h_mm": 115.0,
+        "forecast_24h_mm": 55.0,
+        "soil_moisture_m3_m3": 0.36,
+        "risk_score": 77.05,
+        "predicted_category": "CRITICAL",
+        "expected_category": "HIGH",
+        "completeness": 0.6,
+        "ground_truth_source": "synthetic_curated_benchmark_not_official_inventory"
+      },
+      {
+        "event_id": "ep_shillong_mod_1",
+        "date": "2026-07-18T12:00:00+00:00",
+        "region": "Shillong, Meghalaya",
+        "observed_24h_mm": 48.0,
+        "forecast_24h_mm": 28.0,
+        "soil_moisture_m3_m3": 0.28,
+        "risk_score": 43.41,
+        "predicted_category": "MODERATE",
+        "expected_category": "MODERATE",
+        "completeness": 0.6,
+        "ground_truth_source": "synthetic_curated_benchmark_not_official_inventory"
+      },
+      {
+        "event_id": "ep_kohima_mod_1",
+        "date": "2026-07-19T12:00:00+00:00",
+        "region": "Kohima, Nagaland",
+        "observed_24h_mm": 42.0,
+        "forecast_24h_mm": 22.0,
+        "soil_moisture_m3_m3": 0.26,
+        "risk_score": 38.63,
+        "predicted_category": "MODERATE",
+        "expected_category": "MODERATE",
+        "completeness": 0.6,
+        "ground_truth_source": "synthetic_curated_benchmark_not_official_inventory"
+      },
+      {
+        "event_id": "ep_guwahati_dry_1",
+        "date": "2026-07-20T12:00:00+00:00",
+        "region": "Guwahati, Assam",
+        "observed_24h_mm": 2.4,
+        "forecast_24h_mm": 1.2,
+        "soil_moisture_m3_m3": 0.11,
+        "risk_score": 4.13,
+        "predicted_category": "LOW",
+        "expected_category": "LOW",
+        "completeness": 0.6,
+        "ground_truth_source": "synthetic_curated_benchmark_not_official_inventory"
+      },
+      {
+        "event_id": "ep_agartala_dry_1",
+        "date": "2026-07-21T12:00:00+00:00",
+        "region": "Agartala, Tripura",
+        "observed_24h_mm": 0.0,
+        "forecast_24h_mm": 0.0,
+        "soil_moisture_m3_m3": 0.09,
+        "risk_score": 1.73,
+        "predicted_category": "LOW",
+        "expected_category": "LOW",
+        "completeness": 0.6,
+        "ground_truth_source": "synthetic_curated_benchmark_not_official_inventory"
+      },
+      {
+        "event_id": "ep_imphal_dry_1",
+        "date": "2026-07-22T12:00:00+00:00",
+        "region": "Imphal, Manipur",
+        "observed_24h_mm": 4.8,
+        "forecast_24h_mm": 2.4,
+        "soil_moisture_m3_m3": 0.14,
+        "risk_score": 10.46,
+        "predicted_category": "LOW",
+        "expected_category": "LOW",
+        "completeness": 0.6,
+        "ground_truth_source": "synthetic_curated_benchmark_not_official_inventory"
+      }
+    ],
+    "limitation": "Curated synthetic rainfall/terrain benchmark; not validated against an official GSI/NDMA landslide event inventory."
+  },
+  "weight_sensitivity": {
+    "experiment": "risk_weight_sensitivity",
+    "baseline_weights": {
+      "observed_rainfall": 0.3,
+      "forecast_rainfall": 0.1,
+      "baseline_susceptibility": 0.3,
+      "terrain": 0.15,
+      "soil_moisture": 0.05,
+      "satellite_detection": 0.1
+    },
+    "baseline_output": {
+      "score": 52.21,
+      "category": "HIGH",
+      "completeness": 0.6
+    },
+    "top_sensitivity_driver": "soil_moisture",
+    "max_abs_delta_by_factor": {
+      "observed_rainfall": 0.35,
+      "forecast_rainfall": 2.9,
+      "baseline_susceptibility": 0.01,
+      "terrain": 1.42,
+      "soil_moisture": 3.33,
+      "satellite_detection": 0.01
+    },
+    "category_flips_count": 1,
+    "perturbations": [
+      {
+        "perturbed_factor": "observed_rainfall",
+        "delta": -0.1,
+        "new_weight": 0.2,
+        "risk_score": 52.56,
+        "score_delta": 0.35,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "observed_rainfall",
+        "delta": -0.05,
+        "new_weight": 0.2501,
+        "risk_score": 52.38,
+        "score_delta": 0.17,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "observed_rainfall",
+        "delta": 0.05,
+        "new_weight": 0.3499,
+        "risk_score": 52.06,
+        "score_delta": -0.15,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "observed_rainfall",
+        "delta": 0.1,
+        "new_weight": 0.4,
+        "risk_score": 51.93,
+        "score_delta": -0.28,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "forecast_rainfall",
+        "delta": -0.1,
+        "new_weight": 0.01,
+        "risk_score": 55.11,
+        "score_delta": 2.9,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "forecast_rainfall",
+        "delta": -0.05,
+        "new_weight": 0.0499,
+        "risk_score": 53.78,
+        "score_delta": 1.57,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "forecast_rainfall",
+        "delta": 0.05,
+        "new_weight": 0.1501,
+        "risk_score": 50.76,
+        "score_delta": -1.45,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "forecast_rainfall",
+        "delta": 0.1,
+        "new_weight": 0.2,
+        "risk_score": 49.42,
+        "score_delta": -2.79,
+        "risk_category": "MODERATE",
+        "category_changed": true
+      },
+      {
+        "perturbed_factor": "baseline_susceptibility",
+        "delta": -0.1,
+        "new_weight": 0.2,
+        "risk_score": 52.22,
+        "score_delta": 0.01,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "baseline_susceptibility",
+        "delta": -0.05,
+        "new_weight": 0.2501,
+        "risk_score": 52.22,
+        "score_delta": 0.01,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "baseline_susceptibility",
+        "delta": 0.05,
+        "new_weight": 0.3499,
+        "risk_score": 52.21,
+        "score_delta": 0.0,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "baseline_susceptibility",
+        "delta": 0.1,
+        "new_weight": 0.4,
+        "risk_score": 52.21,
+        "score_delta": 0.0,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "terrain",
+        "delta": -0.1,
+        "new_weight": 0.0499,
+        "risk_score": 50.79,
+        "score_delta": -1.42,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "terrain",
+        "delta": -0.05,
+        "new_weight": 0.1001,
+        "risk_score": 51.53,
+        "score_delta": -0.68,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "terrain",
+        "delta": 0.05,
+        "new_weight": 0.1999,
+        "risk_score": 52.84,
+        "score_delta": 0.63,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "terrain",
+        "delta": 0.1,
+        "new_weight": 0.2501,
+        "risk_score": 53.44,
+        "score_delta": 1.23,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "soil_moisture",
+        "delta": -0.1,
+        "new_weight": 0.0101,
+        "risk_score": 50.75,
+        "score_delta": -1.46,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "soil_moisture",
+        "delta": -0.05,
+        "new_weight": 0.0101,
+        "risk_score": 50.75,
+        "score_delta": -1.46,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "soil_moisture",
+        "delta": 0.05,
+        "new_weight": 0.1001,
+        "risk_score": 53.94,
+        "score_delta": 1.73,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "soil_moisture",
+        "delta": 0.1,
+        "new_weight": 0.15,
+        "risk_score": 55.54,
+        "score_delta": 3.33,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "satellite_detection",
+        "delta": -0.1,
+        "new_weight": 0.01,
+        "risk_score": 52.21,
+        "score_delta": 0.0,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "satellite_detection",
+        "delta": -0.05,
+        "new_weight": 0.0499,
+        "risk_score": 52.21,
+        "score_delta": 0.0,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "satellite_detection",
+        "delta": 0.05,
+        "new_weight": 0.1501,
+        "risk_score": 52.22,
+        "score_delta": 0.01,
+        "risk_category": "HIGH",
+        "category_changed": false
+      },
+      {
+        "perturbed_factor": "satellite_detection",
+        "delta": 0.1,
+        "new_weight": 0.2,
+        "risk_score": 52.22,
+        "score_delta": 0.01,
+        "risk_category": "HIGH",
+        "category_changed": false
+      }
+    ]
+  },
+  "weather_fault_injection": {
+    "experiment": "weather_fault_injection",
+    "total_scenarios": 8,
+    "passed_scenarios": 8,
+    "all_passed": true,
+    "scenarios": [
+      {
+        "scenario": "invalid_coordinates",
+        "passed": true,
+        "behavior": "Rejected with ValueError"
+      },
+      {
+        "scenario": "timeout",
+        "passed": true,
+        "behavior": "Weather provider failed after retries: simulated timeout"
+      },
+      {
+        "scenario": "connect_error",
+        "passed": true,
+        "behavior": "Weather provider failed after retries: simulated network down"
+      },
+      {
+        "scenario": "http_429",
+        "passed": true,
+        "behavior": "Weather provider failed after retries: HTTP 429"
+      },
+      {
+        "scenario": "http_500",
+        "passed": true,
+        "behavior": "Weather provider failed after retries: HTTP 500"
+      },
+      {
+        "scenario": "malformed_json",
+        "passed": true,
+        "behavior": "Weather provider failed after retries: Expecting value: line 1 column 1 (char 0)"
+      },
+      {
+        "scenario": "missing_weather_no_zero_fill",
+        "passed": true,
+        "behavior": "category=INSUFFICIENT_DATA, score=None"
+      },
+      {
+        "scenario": "recovery_after_transient_outage",
+        "passed": true,
+        "behavior": "Succeeded on attempt 2"
+      }
+    ]
+  },
+  "api_load_test": {
+    "experiment": "api_load_test_readonly_inprocess",
+    "defined_target_note": "Practical local API target: >=99% HTTP 2xx on read-only endpoints, median < 250ms in-process.",
+    "total_requests": 60,
+    "concurrency": 6,
+    "success_count": 60,
+    "error_count": 0,
+    "success_rate": 1.0,
+    "duration_seconds": 3.611,
+    "throughput_rps": 16.62,
+    "latency_ms": {
+      "p50": 158.17,
+      "p95": 1413.34,
+      "p99": 1662.47,
+      "max": 1662.47
+    },
+    "raw_latencies_ms": [
+      25.98,
+      30.95,
+      35.67,
+      43.03,
+      49.46,
+      56.98,
+      58.21,
+      64.06,
+      64.87,
+      66.7,
+      68.47,
+      69.03,
+      75.77,
+      76.32,
+      85.06,
+      88.5,
+      91.59,
+      91.64,
+      91.96,
+      103.79,
+      106.61,
+      125.02,
+      127.12,
+      133.92,
+      141.55,
+      143.44,
+      143.49,
+      148.89,
+      152.25,
+      153.68,
+      162.65,
+      168.62,
+      169.21,
+      199.76,
+      221.4,
+      234.14,
+      251.43,
+      266.09,
+      282.29,
+      313.85,
+      365.73,
+      377.89,
+      380.1,
+      380.5,
+      394.96,
+      411.85,
+      429.42,
+      457.65,
+      536.0,
+      728.81,
+      762.89,
+      786.16,
+      888.74,
+      978.61,
+      982.14,
+      1238.16,
+      1254.68,
+      1413.34,
+      1420.53,
+      1662.47
+    ]
+  }
+}
