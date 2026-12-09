@@ -1,3 +1,4 @@
+import os
 import math
 import uuid
 import json
@@ -6,13 +7,18 @@ from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 
 import httpx
+from shapely.geometry import Point, shape
 
 from app.db.database import get_db_connection, ensure_phase7_resource_schema
 from app.gis.geo_utils import validate_coordinates
 
 logger = logging.getLogger("geosense.resource_service")
 
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+OVERPASS_URL = os.getenv("OVERPASS_API_URL", "https://overpass-api.de/api/interpreter")
+PRIORITY_WEIGHT_RISK = float(os.getenv("PRIORITY_WEIGHT_RISK", "0.45"))
+PRIORITY_WEIGHT_EXPOSURE = float(os.getenv("PRIORITY_WEIGHT_EXPOSURE", "0.25"))
+PRIORITY_WEIGHT_INCIDENTS = float(os.getenv("PRIORITY_WEIGHT_INCIDENTS", "0.20"))
+PRIORITY_WEIGHT_DETECTION = float(os.getenv("PRIORITY_WEIGHT_DETECTION", "0.10"))
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -281,6 +287,26 @@ class ResourceService:
         _record_history(resource_id, "UPDATED", actor_role, actor_id, prev, updated, "Resource details updated")
         return updated
 
+    def delete_resource(
+        self,
+        resource_id: str,
+        actor_role: str = "authority",
+        actor_id: Optional[str] = None,
+    ) -> bool:
+        if actor_role != "authority":
+            raise PermissionError("Only Disaster Management Authorities can delete emergency resources.")
+        prev = self.get_resource(resource_id, role=actor_role)
+        if not prev:
+            return False
+        conn = get_db_connection()
+        try:
+            conn.execute("DELETE FROM emergency_resources WHERE id = ?", (resource_id,))
+            conn.commit()
+        finally:
+            conn.close()
+        _record_history(resource_id, "DELETED", actor_role, actor_id, prev, {"deleted": True}, "Resource deleted")
+        return True
+
     def verify_resource(
         self,
         resource_id: str,
@@ -544,51 +570,314 @@ class ResourceService:
         actor_role: str = "authority",
     ) -> Dict[str, Any]:
         """
-        Query OpenStreetMap Overpass API for candidate hospitals/shelters.
-        Imported facilities are ALWAYS marked PENDING verification and UNKNOWN status.
+        Idempotently query OpenStreetMap Overpass API for candidate hospitals, shelters,
+        fire stations, and police stations. Imported facilities are ALWAYS marked PENDING
+        verification and UNKNOWN operational/availability status.
         """
         if actor_role not in {"field_officer", "authority"}:
             raise PermissionError("OSM candidate import is restricted to Field Officers and Authorities.")
         validate_coordinates(latitude, longitude)
-        radius_m = int(min(radius_km, 25.0) * 1000)
+        radius_m = int(min(max(radius_km, 0.5), 25.0) * 1000)
         query = (
             f"[out:json][timeout:15];"
-            f"(node[\"amenity\"=\"hospital\"](around:{radius_m},{latitude},{longitude});"
-            f"node[\"amenity\"=\"shelter\"](around:{radius_m},{latitude},{longitude}););"
-            f"out center 20;"
+            f"(node[\"amenity\"~\"hospital|shelter|fire_station|police\"](around:{radius_m},{latitude},{longitude}););"
+            f"out body 30;"
         )
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(OVERPASS_URL, data={"data": query})
             resp.raise_for_status()
-            elements = resp.json().get("elements", [])
+            payload = resp.json()
+            if not isinstance(payload, dict):
+                raise ValueError("Malformed JSON response from Overpass API.")
+            elements = payload.get("elements") or []
+
+        amenity_map = {
+            "hospital": "HOSPITAL",
+            "shelter": "SHELTER",
+            "fire_station": "FIRE_STATION",
+            "police": "POLICE_STATION",
+        }
 
         imported: List[Dict[str, Any]] = []
-        for el in elements:
-            tags = el.get("tags", {})
-            name = tags.get("name")
-            if not name:
-                continue
-            amenity = tags.get("amenity", "")
-            rtype = "HOSPITAL" if amenity == "hospital" else "SHELTER"
-            rec = self.create_resource(
-                {
-                    "resource_name": name,
-                    "resource_type": rtype,
-                    "description": f"Imported OSM candidate ({amenity}); requires official verification.",
-                    "latitude": float(el["lat"]),
-                    "longitude": float(el["lon"]),
-                    "source": "OpenStreetMap Overpass API (ODbL)",
-                },
-                actor_role=actor_role,
-                actor_id="osm_importer",
-            )
-            imported.append(rec)
+        skipped_duplicates = 0
+        invalid_skipped = 0
+        source_label = "OpenStreetMap Overpass API (ODbL)"
+
+        conn = get_db_connection()
+        try:
+            for el in elements:
+                tags = el.get("tags") or {}
+                name = tags.get("name")
+                if not name or "lat" not in el or "lon" not in el:
+                    invalid_skipped += 1
+                    continue
+                try:
+                    lat_v = float(el["lat"])
+                    lon_v = float(el["lon"])
+                    validate_coordinates(lat_v, lon_v)
+                except Exception:
+                    invalid_skipped += 1
+                    continue
+
+                amenity = tags.get("amenity", "")
+                rtype = amenity_map.get(amenity, "SHELTER")
+
+                dup = conn.execute(
+                    """
+                    SELECT id FROM emergency_resources
+                    WHERE source = ? AND resource_name = ?
+                      AND ABS(latitude - ?) < 0.0005 AND ABS(longitude - ?) < 0.0005
+                    LIMIT 1
+                    """,
+                    (source_label, name, lat_v, lon_v),
+                ).fetchone()
+                if dup:
+                    skipped_duplicates += 1
+                    continue
+
+                rec = self.create_resource(
+                    {
+                        "resource_name": name,
+                        "resource_type": rtype,
+                        "description": f"Imported OSM candidate ({amenity}, osm_id={el.get('id')}); requires official verification.",
+                        "latitude": lat_v,
+                        "longitude": lon_v,
+                        "source": source_label,
+                    },
+                    actor_role=actor_role,
+                    actor_id="osm_importer",
+                )
+                imported.append(rec)
+        finally:
+            conn.close()
 
         return {
             "imported_count": len(imported),
+            "skipped_duplicates": skipped_duplicates,
+            "invalid_skipped": invalid_skipped,
             "verification_status": "PENDING",
+            "source": source_label,
+            "imported_at": datetime.now(timezone.utc).isoformat(),
             "note": "All OSM candidates are marked PENDING verification and UNKNOWN availability.",
             "resources": imported,
+        }
+
+    def analyze_hotspot_exposure(
+        self,
+        latitude: float,
+        longitude: float,
+        radius_km: float = 5.0,
+    ) -> Dict[str, Any]:
+        """
+        Distinguish roads & settlements intersecting Phase 1 satellite detection footprints
+        from those merely within straight-line proximity of a hotspot or assessed location.
+        Also separates verified incidents from unverified reports (never confirmed road closures).
+        """
+        validate_coordinates(latitude, longitude)
+        from app.services.gis_service import gis_service
+
+        pt = Point(longitude, latitude)
+        p1_polys = [
+            shape(f["geometry"])
+            for f in gis_service._get_phase1_features()
+            if f.get("properties", {}).get("feature_kind") == "landslide_mask_polygon"
+        ]
+
+        exposed_roads: List[Dict[str, Any]] = []
+        for f in gis_service._get_road_features():
+            try:
+                geom = shape(f["geometry"])
+                if geom.is_empty or not geom.is_valid:
+                    continue
+            except Exception:
+                continue
+            rep = geom.representative_point()
+            d_km = min(haversine_km(latitude, longitude, rep.y, rep.x), round(geom.distance(pt) * 111.0, 3))
+            intersects_det = any(geom.intersects(poly) for poly in p1_polys)
+            if intersects_det or d_km <= radius_km:
+                exposed_roads.append(
+                    {
+                        "id": f["id"],
+                        "name": f["properties"].get("name") or "Unnamed Road",
+                        "highway_type": f["properties"].get("highway_type"),
+                        "exposure_class": (
+                            "intersecting_detection_footprint"
+                            if intersects_det
+                            else "near_hotspot_proximity_only"
+                        ),
+                        "reasoning": (
+                            "Road geometry intersects a Phase 1 satellite landslide-detection polygon (requires field verification)."
+                            if intersects_det
+                            else f"Road lies within {d_km} km straight-line distance (potential exposure only; not confirmed obstructed)."
+                        ),
+                        "distance_km": d_km,
+                        "source": f["properties"].get("source"),
+                        "imported_at": f["properties"].get("imported_at"),
+                    }
+                )
+        exposed_roads.sort(key=lambda x: (0 if x["exposure_class"] == "intersecting_detection_footprint" else 1, x["distance_km"]))
+
+        exposed_settlements: List[Dict[str, Any]] = []
+        for f in gis_service._get_settlement_features():
+            lon2, lat2 = f["geometry"]["coordinates"]
+            s_pt = Point(lon2, lat2)
+            d_km = haversine_km(latitude, longitude, lat2, lon2)
+            intersects_det = any(s_pt.intersects(poly) for poly in p1_polys)
+            if intersects_det or d_km <= radius_km:
+                exposed_settlements.append(
+                    {
+                        "id": f["id"],
+                        "name": f["properties"].get("name"),
+                        "place_type": f["properties"].get("place_type"),
+                        "population": f["properties"].get("population"),
+                        "exposure_class": (
+                            "intersecting_detection_footprint"
+                            if intersects_det
+                            else "potentially_exposed_proximity_only"
+                        ),
+                        "reasoning": (
+                            "Settlement intersects a Phase 1 satellite detection footprint (field inspection urgent)."
+                            if intersects_det
+                            else f"Settlement is {d_km} km from the assessed point (potentially exposed, NOT automatically affected)."
+                        ),
+                        "distance_km": d_km,
+                        "source": f["properties"].get("source"),
+                        "imported_at": f["properties"].get("imported_at"),
+                    }
+                )
+        exposed_settlements.sort(key=lambda x: (0 if x["exposure_class"] == "intersecting_detection_footprint" else 1, x["distance_km"]))
+
+        verified_inc: List[Dict[str, Any]] = []
+        unverified_inc: List[Dict[str, Any]] = []
+        for f in gis_service._get_table_point_features("incidents"):
+            lon2, lat2 = f["geometry"]["coordinates"]
+            d_km = haversine_km(latitude, longitude, lat2, lon2)
+            if d_km <= radius_km:
+                item = {
+                    "id": f["id"],
+                    "status": f["properties"].get("status"),
+                    "reporter_type": f["properties"].get("reporter_type"),
+                    "description": f["properties"].get("description"),
+                    "distance_km": d_km,
+                    "created_at": f["properties"].get("created_at"),
+                }
+                if str(item["status"]).lower() == "verified":
+                    verified_inc.append(item)
+                else:
+                    unverified_inc.append(item)
+
+        return {
+            "latitude": latitude,
+            "longitude": longitude,
+            "radius_km": radius_km,
+            "exposed_roads_count": len(exposed_roads),
+            "exposed_settlements_count": len(exposed_settlements),
+            "verified_incidents_count": len(verified_inc),
+            "unverified_incidents_count": len(unverified_inc),
+            "exposed_roads": exposed_roads[:50],
+            "exposed_settlements": exposed_settlements[:50],
+            "verified_incidents": verified_inc[:20],
+            "unverified_incidents": unverified_inc[:20],
+            "distinction_note": (
+                "Proximity to a hotspot indicates potential exposure only; unverified incidents are not confirmed road closures, "
+                "and nearby villages are potentially exposed rather than confirmed affected."
+            ),
+        }
+
+    def prioritize_response(
+        self,
+        latitude: float,
+        longitude: float,
+        radius_km: float = 10.0,
+        role: str = "authority",
+    ) -> Dict[str, Any]:
+        """
+        Deterministic, explainable response-prioritisation combining Phase 3 risk,
+        Phase 1 detections, road/village exposure, verified incidents, and resource gaps.
+        Advisory decision-support only — never auto-dispatches or issues evacuations.
+        """
+        validate_coordinates(latitude, longitude)
+        from app.services.gis_service import gis_service
+
+        loc_info = gis_service.query_location(latitude, longitude)
+        risk = loc_info.get("dynamic_risk")
+        dets = loc_info.get("satellite_detections") or []
+        exposure = self.analyze_hotspot_exposure(latitude, longitude, radius_km=min(radius_km, 10.0))
+        nearby_res = self.search_nearby(latitude, longitude, radius_km=radius_km, operational_only=True, role=role)
+
+        warnings: List[str] = []
+        risk_score = float(risk["risk_score"]) if (risk and risk.get("risk_score") is not None) else None
+        if risk_score is None:
+            warnings.append("No Phase 3 dynamic risk assessment found near coordinates; priority relies on available GIS evidence.")
+        if risk and risk.get("completeness_score") is not None and float(risk["completeness_score"]) < 0.7:
+            warnings.append(f"Phase 3 risk completeness is partial ({round(float(risk['completeness_score']) * 100)}%).")
+
+        # Component subscores (0..100)
+        comp_risk = risk_score if risk_score is not None else 0.0
+        comp_exposure = min(
+            100.0,
+            exposure["exposed_settlements_count"] * 20.0 + exposure["exposed_roads_count"] * 10.0,
+        )
+        if any(r["exposure_class"] == "intersecting_detection_footprint" for r in exposure["exposed_roads"] + exposure["exposed_settlements"]):
+            comp_exposure = 100.0
+        comp_incidents = min(100.0, exposure["verified_incidents_count"] * 50.0 + exposure["unverified_incidents_count"] * 15.0)
+        comp_detection = 100.0 if any(d.get("landslide_detected") for d in dets) else 0.0
+
+        priority_index = round(
+            PRIORITY_WEIGHT_RISK * comp_risk
+            + PRIORITY_WEIGHT_EXPOSURE * comp_exposure
+            + PRIORITY_WEIGHT_INCIDENTS * comp_incidents
+            + PRIORITY_WEIGHT_DETECTION * comp_detection,
+            2,
+        )
+        if priority_index >= 75.0:
+            priority_level = "CRITICAL"
+        elif priority_index >= 50.0:
+            priority_level = "HIGH"
+        elif priority_index >= 25.0:
+            priority_level = "MODERATE"
+        else:
+            priority_level = "LOW"
+
+        if nearby_res["count"] == 0:
+            warnings.append(f"No verified operational emergency resources found within {radius_km} km.")
+
+        next_steps: List[str] = []
+        if priority_level in {"CRITICAL", "HIGH"}:
+            next_steps.append("Schedule urgent field-officer inspection to verify slope conditions and any unverified reports.")
+        else:
+            next_steps.append("Maintain routine monitoring and verify pending candidate resources if needed.")
+        if exposure["exposed_roads_count"] > 0:
+            next_steps.append("Inspect nearby/intersecting road segments before assuming passability.")
+        if exposure["unverified_incidents_count"] > 0:
+            next_steps.append(f"Verify {exposure['unverified_incidents_count']} unverified incident report(s) in the area.")
+        next_steps.append("Human approval required: GeoSense does not auto-dispatch teams, close roads, or order evacuations.")
+
+        return {
+            "latitude": latitude,
+            "longitude": longitude,
+            "state": loc_info.get("state"),
+            "priority_level": priority_level,
+            "priority_index": priority_index,
+            "is_calibrated_probability": False,
+            "weights_used": {
+                "risk": PRIORITY_WEIGHT_RISK,
+                "exposure": PRIORITY_WEIGHT_EXPOSURE,
+                "incidents": PRIORITY_WEIGHT_INCIDENTS,
+                "satellite_detection": PRIORITY_WEIGHT_DETECTION,
+            },
+            "factor_scores": {
+                "phase3_risk": comp_risk,
+                "road_and_settlement_exposure": comp_exposure,
+                "incidents": comp_incidents,
+                "satellite_detection": comp_detection,
+            },
+            "supporting_risk": risk,
+            "exposure_summary": exposure,
+            "nearby_available_resources": nearby_res["resources"][:10],
+            "warnings": warnings,
+            "suggested_next_steps": next_steps,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
         }
 
 

@@ -126,3 +126,35 @@ class ResourceRecommendationResponse(BaseModel):
     count: int
     advisory_disclaimer: str
     recommendations: List[Dict[str, Any]]
+
+
+class HotspotExposureResponse(BaseModel):
+    latitude: float
+    longitude: float
+    radius_km: float
+    exposed_roads_count: int
+    exposed_settlements_count: int
+    verified_incidents_count: int
+    unverified_incidents_count: int
+    exposed_roads: List[Dict[str, Any]]
+    exposed_settlements: List[Dict[str, Any]]
+    verified_incidents: List[Dict[str, Any]]
+    unverified_incidents: List[Dict[str, Any]]
+    distinction_note: str
+
+
+class ResponsePriorityResponse(BaseModel):
+    latitude: float
+    longitude: float
+    state: Optional[str] = None
+    priority_level: str
+    priority_index: float
+    is_calibrated_probability: bool = False
+    weights_used: Dict[str, float]
+    factor_scores: Dict[str, float]
+    supporting_risk: Optional[Dict[str, Any]] = None
+    exposure_summary: Dict[str, Any]
+    nearby_available_resources: List[Dict[str, Any]]
+    warnings: List[str]
+    suggested_next_steps: List[str]
+    generated_at: str

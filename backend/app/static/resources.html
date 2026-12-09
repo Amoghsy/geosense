@@ -152,7 +152,10 @@
           <table>
             <thead><tr><th>Name</th><th>Type</th><th>Dist (km)</th><th>Verify</th><th>Op Status</th><th>Avail</th><th>Actions</th></tr></thead>
             <tbody id="res-tbody"></tbody>
-          </table>
+        <div style="border-top:1px solid var(--border);padding-top:0.75rem;">
+          <div style="font-weight:600;color:var(--blue);margin-bottom:0.4rem;">Hotspot Exposure &amp; Response Prioritisation</div>
+          <button id="priority-btn" class="btn" style="background:#f59e0b;color:#0f172a;width:100%;">Evaluate Response Priority</button>
+          <div id="priority-box" style="margin-top:0.5rem;font-size:0.78rem;line-height:1.45;color:var(--muted);">Click to inspect exposed roads, villages, nearby resources, and priority factors.</div>
         </div>
       </div>
     </div>
@@ -254,6 +257,28 @@
     });
 
     document.getElementById('role').addEventListener('change', () => { loadStats(); loadAllResources(); });
+    document.getElementById('priority-btn').addEventListener('click', async () => {
+      const role = document.getElementById('role').value;
+      const lat = document.getElementById('n-lat').value;
+      const lon = document.getElementById('n-lon').value;
+      const rad = document.getElementById('n-rad').value;
+      const box = document.getElementById('priority-box');
+      box.textContent = 'Calculating response priority...';
+      try {
+        const res = await fetch(`/resources/response-priority?latitude=${lat}&longitude=${lon}&radius_km=${rad}&role=${role}`);
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || 'Priority query failed');
+        const exp = d.exposure_summary || {};
+        box.innerHTML = `
+          <div><strong>Priority:</strong> <span style="color:var(--amber);font-weight:700;">${d.priority_level}</span> (${d.priority_index}/100) | <strong>State:</strong> ${d.state || 'N/A'}</div>
+          <div><strong>Exposure (${exp.radius_km} km):</strong> ${exp.exposed_roads_count} road(s), ${exp.exposed_settlements_count} settlement(s), ${exp.verified_incidents_count} verified / ${exp.unverified_incidents_count} unverified incident(s)</div>
+          <div style="margin-top:0.25rem;"><strong>Next Steps:</strong> ${(d.suggested_next_steps || []).join(' ')}</div>
+          ${(d.warnings || []).length ? `<div style="margin-top:0.25rem;color:#fde68a;"><strong>Warnings:</strong> ${d.warnings.join(' | ')}</div>` : ''}
+        `;
+      } catch (err) {
+        box.textContent = `Error: ${err.message}`;
+      }
+    });
     loadStats(); loadAllResources();
   </script>
 </body>

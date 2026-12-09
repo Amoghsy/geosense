@@ -161,3 +161,156 @@ def test_rejected_resource_and_invalid_coordinates():
     stats = client.get("/resources/statistics?role=authority")
     assert stats.status_code == 200
     assert stats.json()["rejected_resources"] >= 1
+
+    # Delete permission check: field_officer -> 403, authority -> 200
+    assert client.delete(f"/resources/{cr['resource_id']}?role=field_officer").status_code == 403
+    del_ok = client.delete(f"/resources/{cr['resource_id']}?role=authority")
+    assert del_ok.status_code == 200
+    assert del_ok.json()["deleted"] is True
+
+
+def test_osm_candidate_import_idempotent_and_timeout_handling(monkeypatch):
+    import httpx
+    from app.db.database import get_db_connection
+
+    # Clean up any prior synthetic OSM candidate
+    conn = get_db_connection()
+    conn.execute("DELETE FROM emergency_resources WHERE resource_name = 'Synthetic OSM Relief Hospital'")
+    conn.commit()
+    conn.close()
+
+    synthetic_payload = {
+        "elements": [
+            {
+                "type": "node",
+                "id": 888001,
+                "lat": 25.575,
+                "lon": 91.885,
+                "tags": {"amenity": "hospital", "name": "Synthetic OSM Relief Hospital"},
+            },
+            {
+                "type": "node",
+                "id": 888002,
+                "lat": 25.576,
+                "lon": 91.886,
+                "tags": {"amenity": "shelter"},  # Missing name -> invalid_skipped
+            },
+        ]
+    }
+
+    class DummyResp:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return synthetic_payload
+
+    class DummyClient:
+        def __init__(self, *a, **kw):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *a):
+            return False
+        async def post(self, url, data=None):
+            return DummyResp()
+
+    monkeypatch.setattr(httpx, "AsyncClient", DummyClient)
+
+    r1 = client.post("/resources/import-osm?latitude=25.575&longitude=91.885&radius_km=5&role=authority")
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["imported_count"] == 1
+    assert d1["invalid_skipped"] == 1
+    assert d1["verification_status"] == "PENDING"
+
+    # Repeat import must skip duplicate
+    r2 = client.post("/resources/import-osm?latitude=25.575&longitude=91.885&radius_km=5&role=authority")
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["imported_count"] == 0
+    assert d2["skipped_duplicates"] == 1
+
+    # Timeout -> 502 Bad Gateway
+    class TimeoutClient:
+        def __init__(self, *a, **kw):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *a):
+            return False
+        async def post(self, url, data=None):
+            raise httpx.TimeoutException("overpass timeout")
+
+    monkeypatch.setattr(httpx, "AsyncClient", TimeoutClient)
+    r_err = client.post("/resources/import-osm?latitude=25.575&longitude=91.885&radius_km=5&role=authority")
+    assert r_err.status_code == 502
+
+    conn = get_db_connection()
+    conn.execute("DELETE FROM emergency_resources WHERE resource_name = 'Synthetic OSM Relief Hospital'")
+    conn.commit()
+    conn.close()
+
+
+def test_hotspot_exposure_intersection_vs_proximity_and_response_priority(monkeypatch):
+    from app.services.gis_service import gis_service
+
+    monkeypatch.setattr(
+        gis_service,
+        "_get_phase1_features",
+        lambda: [
+            {
+                "type": "Feature",
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[91.72, 25.26], [91.74, 25.26], [91.74, 25.28], [91.72, 25.28], [91.72, 25.26]]],
+                },
+                "properties": {"feature_kind": "landslide_mask_polygon", "landslide_detected": True},
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        gis_service,
+        "_get_road_features",
+        lambda: [
+            {
+                "type": "Feature",
+                "id": "road_hit",
+                "geometry": {"type": "LineString", "coordinates": [[91.725, 25.270], [91.735, 25.272]]},
+                "properties": {"name": "Intersecting SH-5", "highway_type": "primary", "source": "Fixture"},
+            },
+            {
+                "type": "Feature",
+                "id": "road_near",
+                "geometry": {"type": "LineString", "coordinates": [[91.750, 25.270], [91.755, 25.272]]},
+                "properties": {"name": "Nearby Road", "highway_type": "secondary", "source": "Fixture"},
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        gis_service,
+        "_get_settlement_features",
+        lambda: [
+            {
+                "type": "Feature",
+                "id": "set_near",
+                "geometry": {"type": "Point", "coordinates": [91.752, 25.271]},
+                "properties": {"name": "Nearby Village Fixture", "place_type": "village", "population": 800, "source": "Fixture"},
+            }
+        ],
+    )
+
+    exp = client.get("/resources/exposure", params={"latitude": 25.271, "longitude": 91.731, "radius_km": 5.0})
+    assert exp.status_code == 200
+    ed = exp.json()
+    assert ed["exposed_roads_count"] == 2
+    classes = {r["id"]: r["exposure_class"] for r in ed["exposed_roads"]}
+    assert classes["road_hit"] == "intersecting_detection_footprint"
+    assert classes["road_near"] == "near_hotspot_proximity_only"
+    assert ed["exposed_settlements"][0]["exposure_class"] == "potentially_exposed_proximity_only"
+
+    prio = client.get("/resources/response-priority", params={"latitude": 25.271, "longitude": 91.731, "radius_km": 10.0})
+    assert prio.status_code == 200
+    pd = prio.json()
+    assert pd["is_calibrated_probability"] is False
+    assert pd["priority_level"] in {"LOW", "MODERATE", "HIGH", "CRITICAL"}
+    assert any("human approval" in s.lower() for s in pd["suggested_next_steps"])

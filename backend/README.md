@@ -457,17 +457,19 @@ Phase 7 adds a centralized, role-gated geospatial emergency resource management 
 ### Supported Resource Categories:
 `HOSPITAL`, `HEALTH_CENTRE`, `AMBULANCE`, `SHELTER`, `RESCUE_TEAM`, `FIRE_STATION`, `POLICE_STATION`, `RELIEF_CENTRE`, `HEAVY_EQUIPMENT`.
 
-### Verification Workflow & Safeguards:
+### Verification Workflow, Exposure & Response Prioritisation:
 - **Verification Status:** `PENDING`, `VERIFIED`, `REJECTED`.
 - **Operational Status:** `OPERATIONAL`, `TEMPORARILY_UNAVAILABLE`, `CLOSED`, `UNKNOWN`.
 - **Availability Status:** `AVAILABLE`, `LIMITED`, `FULL`, `UNAVAILABLE`, `UNKNOWN`.
-- Newly registered or OpenStreetMap-imported facilities always start as `PENDING` / `UNKNOWN` and are hidden from citizens until verified by an Authority. Private contacts are redacted for citizens, and straight-line Haversine distances are explicitly distinguished from road travel time.
+- Newly registered or OpenStreetMap-imported candidate facilities (`POST /resources/import-osm`, idempotent with duplicate skipping) always start as `PENDING` / `UNKNOWN` and are hidden from citizens until verified by an Authority. Private contacts are redacted for citizens, and straight-line Haversine distances are explicitly distinguished from road travel time.
+- **Hotspot Exposure (`GET /resources/exposure`):** Distinguishes roads/settlements intersecting Phase 1 satellite detection footprints (`intersecting_detection_footprint`) from those merely within straight-line proximity (`near_hotspot_proximity_only` / `potentially_exposed_proximity_only`), and separates verified incidents from unverified reports (never treated as confirmed road closures).
+- **Explainable Response Prioritisation (`GET /resources/response-priority`):** Configurable weighted scoring (`PRIORITY_WEIGHT_RISK=0.45`, `PRIORITY_WEIGHT_EXPOSURE=0.25`, `PRIORITY_WEIGHT_INCIDENTS=0.20`, `PRIORITY_WEIGHT_DETECTION=0.10`) combining Phase 3 risk, exposed roads/villages, incidents, and Phase 1 detections into `LOW/MODERATE/HIGH/CRITICAL` priority with human-approval safeguards.
 
 ### Phase 7 Endpoints & Dashboard:
-- **Resource Management Dashboard:** `http://localhost:8000/resources-ui`
-- `POST /resources`, `GET /resources`, `GET /resources/{resource_id}`, `PATCH /resources/{resource_id}`
+- **Resource Management Dashboard:** `http://localhost:8000/resources-ui` (includes **Evaluate Response Priority** panel)
+- `POST /resources`, `GET /resources`, `GET /resources/{resource_id}`, `PATCH /resources/{resource_id}`, `DELETE /resources/{resource_id}`
 - `POST /resources/{resource_id}/verify`, `PATCH /resources/{resource_id}/availability`, `GET /resources/{resource_id}/history`
-- `GET /resources/near`, `GET /resources/recommend`, `GET /resources/statistics`, `POST /resources/import-osm`
+- `GET /resources/near`, `GET /resources/recommend`, `GET /resources/exposure`, `GET /resources/response-priority`, `GET /resources/statistics`, `POST /resources/import-osm`
 
 ---
 
