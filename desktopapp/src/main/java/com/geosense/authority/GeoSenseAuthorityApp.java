@@ -35,13 +35,13 @@ import java.util.*;
  */
 public class GeoSenseAuthorityApp extends Application {
 
-    private static final String NAVY_BG = "#0B1427";
-    private static final String NAVY_SIDEBAR = "#101B30";
-    private static final String NAVY_CARD = "#1D2A3E";
-    private static final String CYAN_PRIMARY = "#32B9EE";
-    private static final String CARD_STYLE = "-fx-background-color: #1D2A3E; -fx-background-radius: 12; -fx-border-color: #304158; -fx-border-radius: 12; -fx-padding: 16;";
-    private static final String BTN_PRIMARY = "-fx-background-color: #32B9EE; -fx-text-fill: #0B1427; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 8 14; -fx-cursor: hand;";
-    private static final String BTN_SECONDARY = "-fx-background-color: #172438; -fx-text-fill: #F3F7FC; -fx-border-color: #304158; -fx-border-radius: 8; -fx-background-radius: 8; -fx-padding: 7 12; -fx-cursor: hand;";
+    private static final String NAVY_BG = "#F4F7F5";
+    private static final String NAVY_SIDEBAR = "#053324";
+    private static final String NAVY_CARD = "#FFFFFF";
+    private static final String CYAN_PRIMARY = "#0D8A5E";
+    private static final String CARD_STYLE = "-fx-background-color: #FFFFFF; -fx-background-radius: 12; -fx-border-color: #E2E8F0; -fx-border-radius: 12; -fx-padding: 16; -fx-effect: dropshadow(gaussian, rgba(15,23,42,0.05), 8, 0, 0, 2);";
+    private static final String BTN_PRIMARY = "-fx-background-color: #0D8A5E; -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 8 14; -fx-cursor: hand;";
+    private static final String BTN_SECONDARY = "-fx-background-color: #F8FAFC; -fx-text-fill: #0F172A; -fx-border-color: #CBD5E1; -fx-border-radius: 8; -fx-background-radius: 8; -fx-padding: 7 12; -fx-cursor: hand;";
     private static final String BTN_DANGER = "-fx-background-color: rgba(239,68,68,0.18); -fx-text-fill: #FCA5A5; -fx-border-color: rgba(239,68,68,0.45); -fx-border-radius: 8; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 8 14; -fx-cursor: hand;";
     private Label livePill = new Label("● CONNECTING");
 
@@ -112,6 +112,18 @@ public class GeoSenseAuthorityApp extends Application {
     private final ObservableList<ResourceRow> resourceRows = FXCollections.observableArrayList();
     private final ObservableList<AlertRow> alertRows = FXCollections.observableArrayList();
     private final ObservableList<InspectionRow> inspectionRows = FXCollections.observableArrayList();
+    private final ObservableList<AnalyticsRow> analyticsRows = FXCollections.observableArrayList();
+    private final ObservableList<RegionalRow> regionalRows = FXCollections.observableArrayList();
+    private final ObservableList<AuditRow> auditRows = FXCollections.observableArrayList();
+
+    private Label repKpiAssessed = new Label("0");
+    private Label repKpiHighCrit = new Label("0");
+    private Label repKpiIncidents = new Label("0");
+    private Label repKpiShelters = new Label("0");
+    private Label repKpiPending = new Label("0");
+    private LineChart<String, Number> analyticsTrendChart;
+    private Label incidentResponseLabel = new Label("Syncing incident and resource metrics...");
+    private Runnable refreshAnalyticsFilters = () -> {};
 
     private VBox recentIncidentsBox = new VBox(10);
     private TextArea reportPreviewArea = new TextArea();
@@ -198,7 +210,7 @@ public class GeoSenseAuthorityApp extends Application {
 
         // Dark Navy gradient overlay
         Region overlay = new Region();
-        overlay.setStyle("-fx-background-color: linear-gradient(to bottom, rgba(11, 20, 39, 0.86), rgba(16, 27, 48, 0.80));");
+        overlay.setStyle("-fx-background-color: linear-gradient(to bottom, rgba(4, 34, 24, 0.78), rgba(6, 78, 59, 0.70));");
         rootStack.getChildren().add(overlay);
 
         VBox wrapper = new VBox(16);
@@ -209,17 +221,17 @@ public class GeoSenseAuthorityApp extends Application {
         card.setMaxWidth(440);
         card.setPrefWidth(440);
         card.setPadding(new Insets(28, 30, 28, 30));
-        card.setStyle("-fx-background-color: #1D2A3E; -fx-background-radius: 16; -fx-border-color: #304158; -fx-border-radius: 16; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 24, 0, 0, 8);");
+        card.setStyle("-fx-background-color: #FFFFFF; -fx-background-radius: 16; -fx-border-color: #E2E8F0; -fx-border-radius: 16; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.28), 24, 0, 0, 8);");
 
         Label badge = new Label("SDMA AUTHORITY COMMAND CENTER");
-        badge.setStyle("-fx-background-color: rgba(50,185,238,0.16); -fx-text-fill: #32B9EE; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
+        badge.setStyle("-fx-background-color: rgba(13,138,94,0.12); -fx-text-fill: #053324; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
 
         Label title = new Label("GeoSense Authority Sign In");
-        title.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #F3F7FC;");
+        title.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
 
         Label subtitle = new Label("Sign in with an authorized Disaster Management Authority account to access live telemetry, incidents, and alert publishing.");
         subtitle.setWrapText(true);
-        subtitle.setStyle("-fx-font-size: 12px; -fx-text-fill: #9BAFC7;");
+        subtitle.setStyle("-fx-font-size: 12px; -fx-text-fill: #475569;");
 
         TextField emailField = new TextField("authority@geosense.in");
         emailField.setPromptText("authority@geosense.in");
@@ -299,8 +311,8 @@ public class GeoSenseAuthorityApp extends Application {
 
         card.getChildren().addAll(
                 badge, title, subtitle,
-                new Label("Authority Email or ID") {{ setStyle("-fx-font-size:12px; -fx-font-weight:bold; -fx-text-fill:#9BAFC7;"); }}, emailField,
-                new Label("Password") {{ setStyle("-fx-font-size:12px; -fx-font-weight:bold; -fx-text-fill:#9BAFC7;"); }}, passField,
+                new Label("Authority Email or ID") {{ setStyle("-fx-font-size:12px; -fx-font-weight:bold; -fx-text-fill:#334155;"); }}, emailField,
+                new Label("Password") {{ setStyle("-fx-font-size:12px; -fx-font-weight:bold; -fx-text-fill:#334155;"); }}, passField,
                 errorLabel,
                 signInBtn,
                 footerNote
@@ -318,14 +330,14 @@ public class GeoSenseAuthorityApp extends Application {
         sidebar.getStyleClass().add("sidebar");
 
         Label brand = new Label("GeoSense");
-        brand.setStyle("-fx-text-fill: #F3F7FC; -fx-font-size: 20px; -fx-font-weight: bold;");
+        brand.setStyle("-fx-text-fill: #FFFFFF; -fx-font-size: 20px; -fx-font-weight: bold;");
         Label subBrand = new Label("AUTHORITY COMMAND CENTER");
-        subBrand.setStyle("-fx-text-fill: #32B9EE; -fx-font-size: 10px; -fx-font-weight: bold;");
+        subBrand.setStyle("-fx-text-fill: #6EE7B7; -fx-font-size: 10px; -fx-font-weight: bold;");
         VBox brandBox = new VBox(2, brand, subBrand);
         brandBox.setPadding(new Insets(0, 4, 12, 4));
 
         Label secLbl = new Label("OPERATIONS WORKSPACE");
-        secLbl.setStyle("-fx-text-fill: #9BAFC7; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 8 4 8;");
+        secLbl.setStyle("-fx-text-fill: #A7F3D0; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 8 4 8;");
 
         sidebar.getChildren().addAll(brandBox, secLbl);
 
@@ -372,15 +384,15 @@ public class GeoSenseAuthorityApp extends Application {
         VBox.setVgrow(spacer, Priority.ALWAYS);
 
         Label opsDot = new Label("● Backend Telemetry");
-        opsDot.setStyle("-fx-text-fill: #32B9EE; -fx-font-size: 11px; -fx-font-weight: bold;");
+        opsDot.setStyle("-fx-text-fill: #34D399; -fx-font-size: 11px; -fx-font-weight: bold;");
         syncLabel = new Label("Last sync: Not connected");
-        syncLabel.setStyle("-fx-text-fill: #9BAFC7; -fx-font-size: 10px;");
+        syncLabel.setStyle("-fx-text-fill: #D1FAE5; -fx-font-size: 10px;");
         Label tagline = new Label("Predict Early. Monitor Continuously.\nRespond Intelligently. Save Lives.");
-        tagline.setStyle("-fx-text-fill: #64748B; -fx-font-size: 10px; -fx-padding: 6 0 0 0;");
+        tagline.setStyle("-fx-text-fill: #6EE7B7; -fx-font-size: 10px; -fx-padding: 6 0 0 0;");
 
         VBox footer = new VBox(4, opsDot, syncLabel, tagline);
         footer.setPadding(new Insets(10, 8, 6, 8));
-        footer.setStyle("-fx-background-color: #0B1427; -fx-background-radius: 8; -fx-border-color: #304158; -fx-border-radius: 8;");
+        footer.setStyle("-fx-background-color: #04281C; -fx-background-radius: 8; -fx-border-color: #0D6E4E; -fx-border-radius: 8;");
 
         sidebar.getChildren().addAll(spacer, footer);
         return sidebar;
@@ -388,20 +400,20 @@ public class GeoSenseAuthorityApp extends Application {
 
     private HBox buildTopBanner(Stage stage) {
         Label stateTop = new Label("NORTH EASTERN REGION / STATE DISASTER MANAGEMENT AUTHORITY");
-        stateTop.setStyle("-fx-text-fill: #32B9EE; -fx-font-size: 10px; -fx-font-weight: bold;");
+        stateTop.setStyle("-fx-text-fill: #6EE7B7; -fx-font-size: 10px; -fx-font-weight: bold;");
         headerTitle = new Label("Overview");
-        headerTitle.setStyle("-fx-text-fill: #F3F7FC; -fx-font-size: 20px; -fx-font-weight: bold;");
+        headerTitle.setStyle("-fx-text-fill: #FFFFFF; -fx-font-size: 20px; -fx-font-weight: bold;");
         headerSubtitle = new Label("Real-time landslide intelligence, early warning & coordinated response");
-        headerSubtitle.setStyle("-fx-text-fill: #9BAFC7; -fx-font-size: 12px;");
+        headerSubtitle.setStyle("-fx-text-fill: #D1FAE5; -fx-font-size: 12px;");
         VBox left = new VBox(2, stateTop, headerTitle, headerSubtitle);
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         Label clock = new Label(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy · HH:mm")));
-        clock.setStyle("-fx-text-fill: #9BAFC7; -fx-font-weight: bold; -fx-font-size: 12px;");
+        clock.setStyle("-fx-text-fill: #D1FAE5; -fx-font-weight: bold; -fx-font-size: 12px;");
         clock.setMinWidth(Region.USE_PREF_SIZE);
-        livePill.setStyle("-fx-background-color: #304158; -fx-text-fill: #F3F7FC; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
+        livePill.setStyle("-fx-background-color: #0A4F38; -fx-text-fill: #FFFFFF; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
         livePill.setMinWidth(Region.USE_PREF_SIZE);
 
         Button refreshBtn = new Button("Refresh");
@@ -410,7 +422,7 @@ public class GeoSenseAuthorityApp extends Application {
         refreshBtn.setOnAction(e -> runAsync(this::refreshAllData));
 
         Button signOutBtn = new Button("Sign Out");
-        signOutBtn.setStyle(BTN_SECONDARY);
+        signOutBtn.setStyle("-fx-background-color: rgba(255,255,255,0.12); -fx-text-fill: #FFFFFF; -fx-border-color: rgba(255,255,255,0.28); -fx-border-radius: 8; -fx-background-radius: 8; -fx-padding: 7 12; -fx-cursor: hand;");
         signOutBtn.setMinWidth(Region.USE_PREF_SIZE);
         signOutBtn.setOnAction(e -> {
             api.clearToken();
@@ -418,17 +430,17 @@ public class GeoSenseAuthorityApp extends Application {
         });
 
         userAvatarLabel = new Label("SD");
-        userAvatarLabel.setStyle("-fx-background-color: #168FD0; -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-font-size: 12px; -fx-background-radius: 18;");
+        userAvatarLabel.setStyle("-fx-background-color: #0D8A5E; -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-font-size: 12px; -fx-background-radius: 18;");
         userAvatarLabel.setPrefSize(34, 34);
         userAvatarLabel.setMinSize(34, 34);
         userAvatarLabel.setMaxSize(34, 34);
         userAvatarLabel.setAlignment(Pos.CENTER);
 
         userNameLabel = new Label("SDMA Director");
-        userNameLabel.setStyle("-fx-text-fill: #F3F7FC; -fx-font-weight: bold; -fx-font-size: 12px;");
+        userNameLabel.setStyle("-fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-font-size: 12px;");
         userNameLabel.setMinWidth(Region.USE_PREF_SIZE);
         userRoleLabel = new Label("AUTHORITY");
-        userRoleLabel.setStyle("-fx-text-fill: #32B9EE; -fx-font-size: 10px;");
+        userRoleLabel.setStyle("-fx-text-fill: #A7F3D0; -fx-font-size: 10px;");
         userRoleLabel.setMinWidth(Region.USE_PREF_SIZE);
         VBox userInfo = new VBox(1, userNameLabel, userRoleLabel);
         userInfo.setAlignment(Pos.CENTER_LEFT);
@@ -490,12 +502,12 @@ public class GeoSenseAuthorityApp extends Application {
         mapCard.setStyle(CARD_STYLE);
         HBox.setHgrow(mapCard, Priority.ALWAYS);
         Label mTitle = new Label("Landslide risk map");
-        mTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #F3F7FC;");
+        mTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
         Label mSub = new Label("North Eastern India • Regional risk zones & verified hotspots (EPSG:4326)");
-        mSub.setStyle("-fx-font-size: 11px; -fx-text-fill: #9BAFC7;");
+        mSub.setStyle("-fx-font-size: 11px; -fx-text-fill: #475569;");
         drawMapCanvas(dashMapCanvas, new ArrayList<>());
         Label legend = new Label("● High/Critical   ● Moderate   ● Low   (Provisional heuristic index, not calibrated probability)");
-        legend.setStyle("-fx-font-size: 11px; -fx-text-fill: #9BAFC7;");
+        legend.setStyle("-fx-font-size: 11px; -fx-text-fill: #475569;");
         mapCard.getChildren().addAll(mTitle, mSub, dashMapCanvas, legend);
 
         // Right: AI Risk Prediction Card (with circular gauge + XAI box)
@@ -503,35 +515,35 @@ public class GeoSenseAuthorityApp extends Application {
         aiCard.setPrefWidth(390);
         aiCard.setStyle(CARD_STYLE);
         Label aTitle = new Label("AI risk index");
-        aTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #F3F7FC;");
+        aTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
 
         Circle bgCircle = new Circle(46, 46, 38);
         bgCircle.setFill(Color.TRANSPARENT);
-        bgCircle.setStroke(Color.web("#304158"));
+        bgCircle.setStroke(Color.web("#E2E8F0"));
         bgCircle.setStrokeWidth(8);
         gaugeArc.setFill(Color.TRANSPARENT);
-        gaugeArc.setStroke(Color.web("#32B9EE"));
+        gaugeArc.setStroke(Color.web("#0D8A5E"));
         gaugeArc.setStrokeWidth(8);
         gaugeArc.setStrokeLineCap(StrokeLineCap.ROUND);
         gaugeArc.setType(ArcType.OPEN);
-        gaugeScoreLabel.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #F3F7FC;");
+        gaugeScoreLabel.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
         StackPane gaugePane = new StackPane(new Pane(bgCircle, gaugeArc), gaugeScoreLabel);
         gaugePane.setPrefSize(96, 96);
 
         VBox statsCol = new VBox(6,
-                new HBox(8, new Label("Rainfall / 24h:") {{ setStyle("-fx-text-fill:#9BAFC7;"); }}, rain24Label),
-                new HBox(8, new Label("Slope / Elevation:") {{ setStyle("-fx-text-fill:#9BAFC7;"); }}, slopeLabel)
+                new HBox(8, new Label("Rainfall / 24h:") {{ setStyle("-fx-text-fill:#475569;"); }}, rain24Label),
+                new HBox(8, new Label("Slope / Elevation:") {{ setStyle("-fx-text-fill:#475569;"); }}, slopeLabel)
         );
         HBox gaugeRow = new HBox(16, gaugePane, statsCol);
         gaugeRow.setAlignment(Pos.CENTER_LEFT);
 
         VBox whyBox = new VBox(4,
-                new Label("WHY THIS RISK INDEX?") {{ setStyle("-fx-text-fill:#32B9EE; -fx-font-weight:bold; -fx-font-size:11px;"); }},
+                new Label("WHY THIS RISK INDEX?") {{ setStyle("-fx-text-fill:#0D8A5E; -fx-font-weight:bold; -fx-font-size:11px;"); }},
                 xaiWhyLabel
         );
         xaiWhyLabel.setWrapText(true);
-        xaiWhyLabel.setStyle("-fx-text-fill: #CBD5E1; -fx-font-size: 12px;");
-        whyBox.setStyle("-fx-background-color: #172438; -fx-border-color: #304158; -fx-border-radius: 8; -fx-background-radius: 8; -fx-padding: 10;");
+        xaiWhyLabel.setStyle("-fx-text-fill: #334155; -fx-font-size: 12px;");
+        whyBox.setStyle("-fx-background-color: #F8FAFC; -fx-border-color: #E2E8F0; -fx-border-radius: 8; -fx-background-radius: 8; -fx-padding: 10;");
 
         Button runBtn = new Button("Assess Shillong (Live Open-Meteo)");
         runBtn.setStyle(BTN_PRIMARY);
@@ -608,10 +620,12 @@ public class GeoSenseAuthorityApp extends Application {
     // =========================================================
     private Node buildSatellitePage() {
         VBox left = new VBox(10);
-        left.setPrefWidth(360);
+        left.setPrefWidth(340);
+        left.setMinWidth(320);
+        left.setMaxWidth(360);
         left.setStyle(CARD_STYLE);
         Label lTitle = new Label("Sentinel-2 L2A Scene Search & Prithvi");
-        lTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #32B9EE;");
+        lTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #0D8A5E;");
 
         TextField latF = new TextField("25.2702");
         TextField lonF = new TextField("91.7323");
@@ -620,27 +634,82 @@ public class GeoSenseAuthorityApp extends Application {
         TextField sceneF = new TextField();
         sceneF.setPromptText("Optional Scene ID (auto if blank)");
 
-        TextArea satOut = new TextArea("Click 'Search Sentinel-2 Scenes' to query Microsoft Planetary Computer STAC or 'Analyze with Prithvi' to run detection.");
-        satOut.setEditable(false); satOut.setWrapText(true); satOut.setPrefHeight(360);
+        Label statusLbl = new Label("Search Sentinel-2 L2A scenes or run Prithvi landslide detection.");
+        statusLbl.setWrapText(true);
+        statusLbl.setStyle("-fx-text-fill: #475569; -fx-font-size: 12px;");
+
+        Label kpiDet = new Label("--");
+        Label kpiPct = new Label("--");
+        Label kpiCrs = new Label("--");
+        HBox kpiRow = new HBox(10,
+                makeKpiCard("Landslide Detected", kpiDet, "#EF4444", "Prithvi-EO-2.0"),
+                makeKpiCard("Affected Area %", kpiPct, "#F97316", "Visible pixels"),
+                makeKpiCard("CRS / Resolution", kpiCrs, "#0D8A5E", "10m Sentinel-2"));
+
+        ObservableList<String[]> sceneRows = FXCollections.observableArrayList();
+        TableView<String[]> sceneTable = new TableView<>(sceneRows);
+        sceneTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        sceneTable.setPrefHeight(220);
+        TableColumn<String[], String> sc1 = new TableColumn<>("Scene ID"); sc1.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[0])); sc1.setPrefWidth(260);
+        TableColumn<String[], String> sc2 = new TableColumn<>("Date"); sc2.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[1])); sc2.setPrefWidth(130);
+        TableColumn<String[], String> sc3 = new TableColumn<>("Cloud %"); sc3.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[2])); sc3.setPrefWidth(80);
+        TableColumn<String[], String> sc4 = new TableColumn<>("Coverage"); sc4.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[3])); sc4.setPrefWidth(110);
+        sceneTable.getColumns().addAll(sc1, sc2, sc3, sc4);
+        sceneTable.getSelectionModel().selectedItemProperty().addListener((o, ov, sel) -> {
+            if (sel != null) sceneF.setText(sel[0]);
+        });
+
+        Label summaryCardLbl = new Label("No satellite detection executed yet in this session.");
+        summaryCardLbl.setWrapText(true);
+        summaryCardLbl.setStyle("-fx-text-fill: #334155; -fx-font-size: 12.5px;");
+        VBox detailBox = new VBox(6, summaryCardLbl);
+        detailBox.setStyle("-fx-background-color:#F8FAFC;-fx-border-color:#E2E8F0;-fx-border-radius:8;-fx-background-radius:8;-fx-padding:12;");
 
         Button searchBtn = new Button("Search Sentinel-2 Scenes"); searchBtn.setStyle(BTN_SECONDARY); searchBtn.setMaxWidth(Double.MAX_VALUE);
         searchBtn.setOnAction(e -> runAsync(() -> {
+            Platform.runLater(() -> statusLbl.setText("Searching Planetary Computer STAC..."));
             String resp = api.searchSatelliteScenes(
                     Double.parseDouble(latF.getText().trim()), Double.parseDouble(lonF.getText().trim()),
                     Double.parseDouble(radF.getText().trim()), Double.parseDouble(cloudF.getText().trim()));
-            Platform.runLater(() -> satOut.setText("STAC Scene Search Results:\n" + resp));
+            List<String> scenes = ApiClient.splitJsonObjectsInArray(resp, "scenes");
+            Platform.runLater(() -> {
+                sceneRows.clear();
+                for (String s : scenes) {
+                    sceneRows.add(new String[]{
+                            ApiClient.extractJsonString(s, "scene_id"),
+                            ApiClient.extractJsonString(s, "datetime"),
+                            ApiClient.extractJsonNumber(s, "cloud_cover") + "%",
+                            ApiClient.extractJsonString(s, "platform")
+                    });
+                }
+                statusLbl.setText("Found " + scenes.size() + " Sentinel-2 L2A scene(s). Click any row to select.");
+            });
         }));
 
         Button runBtn = new Button("Analyze with Prithvi"); runBtn.setStyle(BTN_PRIMARY); runBtn.setMaxWidth(Double.MAX_VALUE);
         runBtn.setOnAction(e -> {
             runBtn.setDisable(true);
+            Platform.runLater(() -> statusLbl.setText("Fetching 6-band Sentinel-2 raster & running Prithvi inference..."));
             runAsync(() -> {
                 try {
                     String resp = api.analyzeSatelliteLocation(
                             Double.parseDouble(latF.getText().trim()), Double.parseDouble(lonF.getText().trim()),
                             Double.parseDouble(radF.getText().trim()), Double.parseDouble(cloudF.getText().trim()),
                             sceneF.getText().trim());
-                    Platform.runLater(() -> satOut.setText("Prithvi Detection Result:\n" + resp));
+                    boolean det = resp.contains("\"landslide_detected\":true");
+                    String pct = ApiClient.extractJsonNumber(resp, "landslide_pixel_percentage");
+                    String crs = ApiClient.extractJsonString(resp, "crs");
+                    String did = ApiClient.extractJsonString(resp, "detection_id");
+                    String sid = ApiClient.extractJsonString(resp, "scene_id");
+                    Platform.runLater(() -> {
+                        kpiDet.setText(det ? "YES" : "NO");
+                        kpiPct.setText(pct + "%");
+                        kpiCrs.setText(crs.isEmpty() ? "EPSG:4326" : crs);
+                        summaryCardLbl.setText(String.format(
+                                "Detection ID: %s\nScene ID: %s\nLandslide Features Detected: %s (%s%% of AOI pixels)\nCRS: %s\nNote: Detects visible surface landslide scars in optical imagery; does not forecast future events.",
+                                did, sid, det ? "Yes" : "No", pct, crs));
+                        statusLbl.setText("Prithvi detection completed.");
+                    });
                 } finally {
                     Platform.runLater(() -> runBtn.setDisable(false));
                 }
@@ -650,15 +719,15 @@ public class GeoSenseAuthorityApp extends Application {
         left.getChildren().addAll(lTitle,
                 new Label("Latitude:"), latF, new Label("Longitude:"), lonF,
                 new Label("AOI Radius (km):"), radF, new Label("Max Cloud (%):"), cloudF,
-                new Label("Scene ID (optional):"), sceneF, searchBtn, runBtn);
+                new Label("Scene ID (optional):"), sceneF, searchBtn, runBtn, statusLbl);
 
-        VBox right = new VBox(10);
+        VBox right = new VBox(12,
+                new Label("Satellite Detection Summary & Scenes") {{ setStyle("-fx-font-weight:bold;-fx-font-size:15px;-fx-text-fill:#0F172A;"); }},
+                kpiRow, sceneTable, detailBox);
         right.setStyle(CARD_STYLE);
         HBox.setHgrow(right, Priority.ALWAYS);
-        right.getChildren().addAll(new Label("Satellite Detection Output & Metadata") {{ setStyle("-fx-font-weight:bold;-fx-text-fill:#32B9EE;"); }}, satOut);
 
-        HBox split = new HBox(14, left, right);
-        return split;
+        return new HBox(14, left, right);
     }
 
     // =========================================================
@@ -666,10 +735,12 @@ public class GeoSenseAuthorityApp extends Application {
     // =========================================================
     private Node buildSusceptibilityPage() {
         VBox left = new VBox(10);
-        left.setPrefWidth(360);
+        left.setPrefWidth(340);
+        left.setMinWidth(320);
+        left.setMaxWidth(360);
         left.setStyle(CARD_STYLE);
         Label lTitle = new Label("Baseline Susceptibility (ResNet50 + TerrainCNN)");
-        lTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #32B9EE;");
+        lTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #0D8A5E;");
 
         TextField latF = new TextField("25.2702");
         TextField lonF = new TextField("91.7323");
@@ -678,19 +749,67 @@ public class GeoSenseAuthorityApp extends Application {
         TextField sceneF = new TextField();
         sceneF.setPromptText("Optional Sentinel-2 Scene ID");
 
-        TextArea suscOut = new TextArea("Experimental academic weights (vinukatashidu/landslide-detection-multimodal) — not a calibrated probability.");
-        suscOut.setEditable(false); suscOut.setWrapText(true); suscOut.setPrefHeight(330);
+        Label statusLbl = new Label("Experimental academic weights — not a calibrated probability.");
+        statusLbl.setWrapText(true);
+        statusLbl.setStyle("-fx-text-fill: #475569; -fx-font-size: 12px;");
+
+        Label kpiLevel = new Label("--");
+        Label kpiScore = new Label("--");
+        Label kpiTiles = new Label("--");
+        HBox kpiRow = new HBox(10,
+                makeKpiCard("Susceptibility Tier", kpiLevel, "#F97316", "Threshold 0.291"),
+                makeKpiCard("Score (0–1)", kpiScore, "#0D8A5E", "Uncalibrated index"),
+                makeKpiCard("Tiles Processed", kpiTiles, "#22C55E", "224x224 multimodal"));
+
+        ObservableList<String[]> tileRows = FXCollections.observableArrayList();
+        TableView<String[]> tileTable = new TableView<>(tileRows);
+        tileTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        tileTable.setPrefHeight(210);
+        TableColumn<String[], String> tc1 = new TableColumn<>("Tile (Row, Col)"); tc1.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[0])); tc1.setPrefWidth(130);
+        TableColumn<String[], String> tc2 = new TableColumn<>("Score (0–1)"); tc2.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[1])); tc2.setPrefWidth(120);
+        TableColumn<String[], String> tc3 = new TableColumn<>("Tier"); tc3.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[2])); tc3.setPrefWidth(120);
+        TableColumn<String[], String> tc4 = new TableColumn<>("Susceptible?"); tc4.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[3])); tc4.setPrefWidth(120);
+        tileTable.getColumns().addAll(tc1, tc2, tc3, tc4);
+
+        Label detailLbl = new Label("Run baseline susceptibility analysis to view tile scores, CRS bounds, and model caveats.");
+        detailLbl.setWrapText(true);
+        detailLbl.setStyle("-fx-text-fill: #334155; -fx-font-size: 12.5px;");
+        VBox detailBox = new VBox(6, detailLbl);
+        detailBox.setStyle("-fx-background-color:#F8FAFC;-fx-border-color:#E2E8F0;-fx-border-radius:8;-fx-background-radius:8;-fx-padding:12;");
 
         Button runBtn = new Button("Analyze Baseline Susceptibility"); runBtn.setStyle(BTN_PRIMARY); runBtn.setMaxWidth(Double.MAX_VALUE);
         runBtn.setOnAction(e -> {
             runBtn.setDisable(true);
+            Platform.runLater(() -> statusLbl.setText("Fetching Sentinel-2 + DEM/Slope & running multimodal model..."));
             runAsync(() -> {
                 try {
                     String resp = api.analyzeSusceptibilityLocation(
                             Double.parseDouble(latF.getText().trim()), Double.parseDouble(lonF.getText().trim()),
                             Double.parseDouble(radF.getText().trim()), Double.parseDouble(cloudF.getText().trim()),
                             sceneF.getText().trim());
-                    Platform.runLater(() -> suscOut.setText("Susceptibility Result:\n" + resp));
+                    String aid = ApiClient.extractJsonString(resp, "analysis_id");
+                    String lvl = ApiClient.extractJsonString(resp, "susceptibility_level");
+                    String sc = ApiClient.extractJsonNumber(resp, "susceptibility_score");
+                    String tcnt = ApiClient.extractJsonNumber(resp, "tile_count");
+                    String crs = ApiClient.extractJsonString(resp, "crs");
+                    String lim = ApiClient.extractJsonString(resp, "coverage_limitations");
+                    List<String> tiles = ApiClient.splitJsonObjectsInArray(resp, "tile_scores");
+                    Platform.runLater(() -> {
+                        kpiLevel.setText(lvl.isEmpty() ? "--" : lvl);
+                        kpiScore.setText(String.format("%.4f", Double.parseDouble(sc)));
+                        kpiTiles.setText(tcnt);
+                        tileRows.clear();
+                        for (String t : tiles) {
+                            tileRows.add(new String[]{
+                                    "(" + ApiClient.extractJsonNumber(t, "row") + ", " + ApiClient.extractJsonNumber(t, "col") + ")",
+                                    ApiClient.extractJsonNumber(t, "susceptibility_score"),
+                                    ApiClient.extractJsonString(t, "susceptibility_level"),
+                                    t.contains("\"is_susceptible\":true") ? "Yes" : "No"
+                            });
+                        }
+                        detailLbl.setText(String.format("Analysis ID: %s | CRS: %s\nModel: vinukatashidu/landslide-detection-multimodal\nLimitation: %s", aid, crs, lim));
+                        statusLbl.setText("Susceptibility analysis completed.");
+                    });
                 } finally {
                     Platform.runLater(() -> runBtn.setDisable(false));
                 }
@@ -700,22 +819,24 @@ public class GeoSenseAuthorityApp extends Application {
         Button infoBtn = new Button("Model & Coverage Info"); infoBtn.setStyle(BTN_SECONDARY); infoBtn.setMaxWidth(Double.MAX_VALUE);
         infoBtn.setOnAction(e -> runAsync(() -> {
             String resp = api.getSusceptibilityInfo();
-            Platform.runLater(() -> suscOut.setText("Model Info:\n" + resp));
+            String repo = ApiClient.extractJsonString(resp, "model_repository");
+            String note = ApiClient.extractJsonString(resp, "coverage_notice");
+            Platform.runLater(() -> detailLbl.setText("Model Repository: " + repo + "\nCoverage Notice: " + note));
         }));
 
         left.getChildren().addAll(lTitle,
                 new Label("Latitude:"), latF, new Label("Longitude:"), lonF,
                 new Label("AOI Radius (km):"), radF, new Label("Max Cloud (%):"), cloudF,
-                new Label("Scene ID (optional):"), sceneF, runBtn, infoBtn);
+                new Label("Scene ID (optional):"), sceneF, runBtn, infoBtn, statusLbl);
 
         HBox legend = new HBox(12,
-                new Label("● LOW (<0.15)") {{ setStyle("-fx-text-fill:#10B981;-fx-font-weight:bold;"); }},
-                new Label("● MODERATE (0.15–0.291)") {{ setStyle("-fx-text-fill:#FACC15;-fx-font-weight:bold;"); }},
+                new Label("● LOW (<0.15)") {{ setStyle("-fx-text-fill:#22C55E;-fx-font-weight:bold;"); }},
+                new Label("● MODERATE (0.15–0.291)") {{ setStyle("-fx-text-fill:#EAB308;-fx-font-weight:bold;"); }},
                 new Label("● HIGH (0.291–0.60)") {{ setStyle("-fx-text-fill:#F97316;-fx-font-weight:bold;"); }},
                 new Label("● VERY HIGH (>=0.60)") {{ setStyle("-fx-text-fill:#EF4444;-fx-font-weight:bold;"); }});
-        VBox right = new VBox(10,
-                new Label("Susceptibility Output & Legend (Uncalibrated Prototype)") {{ setStyle("-fx-font-weight:bold;-fx-text-fill:#32B9EE;"); }},
-                legend, suscOut);
+        VBox right = new VBox(12,
+                new Label("Susceptibility Output & Tile Breakdown (Uncalibrated Prototype)") {{ setStyle("-fx-font-weight:bold;-fx-font-size:15px;-fx-text-fill:#0F172A;"); }},
+                legend, kpiRow, tileTable, detailBox);
         right.setStyle(CARD_STYLE);
         HBox.setHgrow(right, Priority.ALWAYS);
 
@@ -727,10 +848,12 @@ public class GeoSenseAuthorityApp extends Application {
     // =========================================================
     private Node buildDynamicRiskPage() {
         VBox left = new VBox(10);
-        left.setPrefWidth(360);
+        left.setPrefWidth(340);
+        left.setMinWidth(320);
+        left.setMaxWidth(360);
         left.setStyle(CARD_STYLE);
         Label lTitle = new Label("6-Factor Dynamic Risk Fusion");
-        lTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #32B9EE;");
+        lTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #0D8A5E;");
 
         TextField latF = new TextField("25.2702");
         TextField lonF = new TextField("91.7323");
@@ -738,18 +861,77 @@ public class GeoSenseAuthorityApp extends Application {
         TextField elevF = new TextField("1484");
         TextField slopeF = new TextField("28");
 
-        TextArea riskOut = new TextArea("Click 'Assess Dynamic Landslide Risk' to fetch live Open-Meteo rainfall + soil moisture and compute the 0–100 rule-derived risk index.");
-        riskOut.setEditable(false); riskOut.setWrapText(true); riskOut.setPrefHeight(340);
+        Label statusLbl = new Label("Fuses Open-Meteo rainfall, soil moisture, terrain, susceptibility & satellite evidence.");
+        statusLbl.setWrapText(true);
+        statusLbl.setStyle("-fx-text-fill: #475569; -fx-font-size: 12px;");
+
+        Label kpiCat = new Label("--");
+        Label kpiScore = new Label("--");
+        Label kpiComp = new Label("--");
+        Label kpiSoil = new Label("--");
+        HBox kpiRow = new HBox(10,
+                makeKpiCard("Risk Category", kpiCat, "#EF4444", "Rule-derived index"),
+                makeKpiCard("Risk Score", kpiScore, "#0D8A5E", "0–100 scale"),
+                makeKpiCard("Completeness", kpiComp, "#22C55E", "Available factors"),
+                makeKpiCard("Soil Moisture", kpiSoil, "#EAB308", "0–3cm m³/m³"));
+
+        ObservableList<String[]> factorRows = FXCollections.observableArrayList();
+        TableView<String[]> factorTable = new TableView<>(factorRows);
+        factorTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        factorTable.setPrefHeight(210);
+        TableColumn<String[], String> fc1 = new TableColumn<>("Risk Factor"); fc1.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[0])); fc1.setPrefWidth(210);
+        TableColumn<String[], String> fc2 = new TableColumn<>("Score (0–100)"); fc2.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[1])); fc2.setPrefWidth(120);
+        TableColumn<String[], String> fc3 = new TableColumn<>("Target Wt"); fc3.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[2])); fc3.setPrefWidth(100);
+        TableColumn<String[], String> fc4 = new TableColumn<>("Effective Wt"); fc4.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[3])); fc4.setPrefWidth(110);
+        factorTable.getColumns().addAll(fc1, fc2, fc3, fc4);
+
+        Label expLbl = new Label("Click 'Assess Dynamic Landslide Risk' to view factor scores, rainfall accumulations, and plain-language explanation.");
+        expLbl.setWrapText(true);
+        expLbl.setStyle("-fx-text-fill: #334155; -fx-font-size: 12.5px;");
+        VBox expBox = new VBox(6, expLbl);
+        expBox.setStyle("-fx-background-color:#F8FAFC;-fx-border-color:#E2E8F0;-fx-border-radius:8;-fx-background-radius:8;-fx-padding:12;");
 
         Button runBtn = new Button("Assess Dynamic Landslide Risk"); runBtn.setStyle(BTN_PRIMARY); runBtn.setMaxWidth(Double.MAX_VALUE);
         runBtn.setOnAction(e -> {
             runBtn.setDisable(true);
+            Platform.runLater(() -> statusLbl.setText("Fetching live Open-Meteo weather & soil moisture..."));
             runAsync(() -> {
                 try {
                     String resp = api.analyzeRisk(
                             Double.parseDouble(latF.getText().trim()), Double.parseDouble(lonF.getText().trim()),
                             locF.getText().trim(), Double.parseDouble(elevF.getText().trim()), Double.parseDouble(slopeF.getText().trim()));
-                    Platform.runLater(() -> riskOut.setText("Dynamic Risk Result:\n" + resp));
+                    String cat = ApiClient.extractJsonString(resp, "risk_category");
+                    String sc = ApiClient.extractJsonNumber(resp, "risk_score");
+                    String comp = ApiClient.extractJsonNumber(resp, "completeness_score");
+                    String sm = ApiClient.extractJsonNumber(resp, "soil_moisture_m3_m3");
+                    String explain = ApiClient.extractJsonString(resp, "explanation");
+
+                    String[][] defs = {
+                            {"baseline_susceptibility", "Baseline Susceptibility", "30%"},
+                            {"observed_rainfall", "Observed Rainfall & AWI", "30%"},
+                            {"forecast_rainfall", "Forecast Rainfall (24-72h)", "10%"},
+                            {"terrain", "Terrain (Elevation/Slope)", "15%"},
+                            {"soil_moisture", "Soil Moisture (0-3cm)", "5%"},
+                            {"satellite_detection", "Satellite Detection (Prithvi)", "10%"}
+                    };
+                    List<String[]> parsed = new ArrayList<>();
+                    for (String[] d : defs) {
+                        String key = d[0];
+                        var smM = java.util.regex.Pattern.compile("\"" + key + "\"\\s*:\\s*(null|-?\\d+(?:\\.\\d+)?)").matcher(resp);
+                        String scoreVal = smM.find() ? smM.group(1) : "null";
+                        var ewM = java.util.regex.Pattern.compile("\"factor_weights_effective\"[^}]*\"" + key + "\"\\s*:\\s*(\\d+(?:\\.\\d+)?)").matcher(resp);
+                        String ewVal = ewM.find() ? String.format("%.1f%%", Double.parseDouble(ewM.group(1)) * 100.0) : "0.0% (Excluded)";
+                        parsed.add(new String[]{d[1], "null".equals(scoreVal) ? "Missing" : scoreVal, d[2], ewVal});
+                    }
+                    Platform.runLater(() -> {
+                        kpiCat.setText(cat);
+                        kpiScore.setText(sc);
+                        kpiComp.setText(String.format("%.0f%%", Double.parseDouble(comp) * 100.0));
+                        kpiSoil.setText("0".equals(sm) ? "N/A" : sm);
+                        factorRows.setAll(parsed);
+                        expLbl.setText(explain);
+                        statusLbl.setText("Dynamic risk assessment complete.");
+                    });
                     refreshAllData();
                 } finally {
                     Platform.runLater(() -> runBtn.setDisable(false));
@@ -759,11 +941,11 @@ public class GeoSenseAuthorityApp extends Application {
 
         left.getChildren().addAll(lTitle,
                 new Label("Location Name:"), locF, new Label("Latitude:"), latF, new Label("Longitude:"), lonF,
-                new Label("Elevation (m):"), elevF, new Label("Slope (deg):"), slopeF, runBtn);
+                new Label("Elevation (m):"), elevF, new Label("Slope (deg):"), slopeF, runBtn, statusLbl);
 
-        VBox right = new VBox(10,
-                new Label("Dynamic Risk Score, Rainfall & Completeness") {{ setStyle("-fx-font-weight:bold;-fx-text-fill:#32B9EE;"); }},
-                riskOut);
+        VBox right = new VBox(12,
+                new Label("Dynamic Risk Score, 6-Factor Breakdown & Explanation") {{ setStyle("-fx-font-weight:bold;-fx-font-size:15px;-fx-text-fill:#0F172A;"); }},
+                kpiRow, factorTable, expBox);
         right.setStyle(CARD_STYLE);
         HBox.setHgrow(right, Priority.ALWAYS);
         return new HBox(14, left, right);
@@ -773,19 +955,59 @@ public class GeoSenseAuthorityApp extends Application {
     // PHASE 5: EXPLAINABLE AI & TRENDS
     // =========================================================
     private Node buildXaiTrendsPage() {
-        VBox card = new VBox(12);
-        card.setStyle(CARD_STYLE);
-        Label t = new Label("Explainable AI (XAI) & Historical Risk Trends");
-        t.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #32B9EE;");
         TextField locIdF = new TextField("loc_25.270_91.732");
-        TextArea xaiOut = new TextArea("Enter a Location ID (e.g. loc_25.270_91.732) to inspect historical risk trends and factor contributions.");
-        xaiOut.setEditable(false); xaiOut.setWrapText(true); xaiOut.setPrefHeight(360);
         Button loadBtn = new Button("Load Location Trends"); loadBtn.setStyle(BTN_PRIMARY);
+        Label msgLbl = new Label("Enter a Location ID to view timestamped risk scores, rainfall shifts, and history.");
+        msgLbl.setStyle("-fx-text-fill:#475569;-fx-font-size:12px;");
+
+        CategoryAxis rx = new CategoryAxis(); NumberAxis ry = new NumberAxis(0, 100, 25);
+        LineChart<String, Number> scoreChart = new LineChart<>(rx, ry);
+        scoreChart.setPrefHeight(220); scoreChart.setLegendVisible(false); scoreChart.setAnimated(false);
+
+        ObservableList<String[]> tlRows = FXCollections.observableArrayList();
+        TableView<String[]> tlTable = new TableView<>(tlRows);
+        tlTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        tlTable.setPrefHeight(230);
+        TableColumn<String[], String> tc1 = new TableColumn<>("Timestamp (UTC)"); tc1.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[0])); tc1.setPrefWidth(170);
+        TableColumn<String[], String> tc2 = new TableColumn<>("Category"); tc2.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[1])); tc2.setPrefWidth(100);
+        TableColumn<String[], String> tc3 = new TableColumn<>("Risk Score"); tc3.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[2])); tc3.setPrefWidth(95);
+        TableColumn<String[], String> tc4 = new TableColumn<>("24h Rain (mm)"); tc4.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[3])); tc4.setPrefWidth(115);
+        TableColumn<String[], String> tc5 = new TableColumn<>("Fcst 24h (mm)"); tc5.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[4])); tc5.setPrefWidth(115);
+        TableColumn<String[], String> tc6 = new TableColumn<>("Completeness"); tc6.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[5])); tc6.setPrefWidth(105);
+        tlTable.getColumns().addAll(tc1, tc2, tc3, tc4, tc5, tc6);
+
         loadBtn.setOnAction(e -> runAsync(() -> {
             String resp = api.getRiskTrends(locIdF.getText().trim());
-            Platform.runLater(() -> xaiOut.setText("Risk & Rainfall Trends:\n" + resp));
+            String msg = ApiClient.extractJsonString(resp, "message");
+            List<String> pts = ApiClient.splitJsonObjectsInArray(resp, "timeline");
+            Platform.runLater(() -> {
+                msgLbl.setText(msg);
+                scoreChart.getData().clear();
+                tlRows.clear();
+                XYChart.Series<String, Number> s = new XYChart.Series<>();
+                for (int i = 0; i < pts.size(); i++) {
+                    String p = pts.get(i);
+                    String ts = ApiClient.extractJsonString(p, "assessment_time");
+                    String cat = ApiClient.extractJsonString(p, "risk_category");
+                    String sc = ApiClient.extractJsonNumber(p, "risk_score");
+                    String r24 = p.contains("\"rainfall_24h_mm\":null") ? "N/A" : ApiClient.extractJsonNumber(p, "rainfall_24h_mm");
+                    String f24 = p.contains("\"forecast_24h_mm\":null") ? "N/A" : ApiClient.extractJsonNumber(p, "forecast_24h_mm");
+                    String comp = String.format("%.0f%%", Double.parseDouble(ApiClient.extractJsonNumber(p, "completeness_score")) * 100.0);
+                    String shortT = ts.length() >= 16 ? ts.substring(5, 10) + " " + ts.substring(11, 16) : "T" + (i + 1);
+                    if (i >= Math.max(0, pts.size() - 12)) {
+                        s.getData().add(new XYChart.Data<>(shortT, Double.parseDouble(sc)));
+                    }
+                    tlRows.add(new String[]{ts.length() >= 19 ? ts.substring(0, 19) + "Z" : ts, cat, sc, r24, f24, comp});
+                }
+                scoreChart.getData().add(s);
+            });
         }));
-        card.getChildren().addAll(t, new HBox(10, new Label("Location ID:"), locIdF, loadBtn), xaiOut);
+
+        VBox card = new VBox(12,
+                new Label("Explainable AI & Historical Risk Trends") {{ setStyle("-fx-font-size:15px;-fx-font-weight:bold;-fx-text-fill:#0D8A5E;"); }},
+                new HBox(10, new Label("Location ID:"), locIdF, loadBtn) {{ setAlignment(Pos.CENTER_LEFT); }},
+                msgLbl, scoreChart, tlTable);
+        card.setStyle(CARD_STYLE);
         return card;
     }
 
@@ -1234,40 +1456,244 @@ public class GeoSenseAuthorityApp extends Application {
     }
 
     // =========================================================
-    // PAGE 8: REPORTS & ANALYTICS
+    // PAGE 8: REPORTS & ANALYTICS (COMPLETE OVERHAUL)
     // =========================================================
     private Node buildReportsPage() {
-        CategoryAxis x = new CategoryAxis();
-        NumberAxis y = new NumberAxis();
-        stateBarChart = new BarChart<>(x, y);
-        stateBarChart.setPrefHeight(240);
+        // A. Header & Filter Toolbar
+        ComboBox<String> regionFilter = new ComboBox<>(FXCollections.observableArrayList(
+                "All Regions", "Meghalaya", "Sikkim", "Assam", "Arunachal Pradesh", "Manipur", "Mizoram", "Nagaland", "Tripura"
+        ));
+        regionFilter.setValue("All Regions");
 
-        ComboBox<String> stBox = new ComboBox<>(FXCollections.observableArrayList("", "meghalaya", "sikkim", "assam", "arunachal_pradesh"));
+        ComboBox<String> catFilter = new ComboBox<>(FXCollections.observableArrayList("ALL", "LOW", "MODERATE", "HIGH", "CRITICAL"));
+        catFilter.setValue("ALL");
+
+        TextField searchBox = new TextField();
+        searchBox.setPromptText("Filter locations...");
+        searchBox.setPrefWidth(200);
+
+        Button refreshBtn = new Button("Refresh Analytics");
+        refreshBtn.setStyle(BTN_SECONDARY);
+        refreshBtn.setOnAction(e -> runAsync(this::refreshAllData));
+
+        Button exportRepBtn = new Button("Export Report JSON");
+        exportRepBtn.setStyle(BTN_SECONDARY);
+        exportRepBtn.setDisable(true);
+
+        HBox toolbar = new HBox(10,
+                new Label("Region:") {{ setStyle("-fx-text-fill:#475569;"); }}, regionFilter,
+                new Label("Risk Category:") {{ setStyle("-fx-text-fill:#475569;"); }}, catFilter,
+                searchBox, refreshBtn, exportRepBtn);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
+        VBox headerCard = new VBox(8,
+                new Label("Reports & Analytics") {{ setStyle("-fx-font-size:18px;-fx-font-weight:bold;-fx-text-fill:#0F172A;"); }},
+                new Label("Monitor landslide exposure, evaluate response readiness, and generate evidence-based situation reports.") {{ setStyle("-fx-font-size:12px;-fx-text-fill:#475569;"); }},
+                toolbar);
+        headerCard.setStyle(CARD_STYLE);
+
+        // B. 5 KPI Cards
+        HBox kpiRow = new HBox(12,
+                makeKpiCard("Locations Assessed", repKpiAssessed, "#0D8A5E", "Distinct assessed points"),
+                makeKpiCard("High / Critical Risk", repKpiHighCrit, "#EF4444", "Elevated exposure points"),
+                makeKpiCard("Active Incidents", repKpiIncidents, "#F97316", "Citizen + Officer reports"),
+                makeKpiCard("Verified Shelters", repKpiShelters, "#22C55E", "Operational & available"),
+                makeKpiCard("Pending Actions", repKpiPending, "#EAB308", "Pending incidents + alerts + res")
+        );
+
+        // C. Risk Distribution Chart (LOW / MODERATE / HIGH / CRITICAL)
+        CategoryAxis xDist = new CategoryAxis();
+        NumberAxis yDist = new NumberAxis();
+        stateBarChart = new BarChart<>(xDist, yDist);
+        stateBarChart.setPrefHeight(230);
+        stateBarChart.setLegendVisible(false);
+        stateBarChart.setAnimated(false);
+        VBox distCard = new VBox(8,
+                new Label("Risk Distribution (LOW / MODERATE / HIGH / CRITICAL)") {{ setStyle("-fx-font-size:14px;-fx-font-weight:bold;-fx-text-fill:#0F172A;"); }},
+                stateBarChart);
+        distCard.setStyle(CARD_STYLE);
+        HBox.setHgrow(distCard, Priority.ALWAYS);
+
+        // D. Regional Risk Overview Table
+        TableView<RegionalRow> regTable = new TableView<>(regionalRows);
+        regTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        regTable.setPrefHeight(230);
+        TableColumn<RegionalRow, String> rc1 = new TableColumn<>("Region / State"); rc1.setCellValueFactory(d -> d.getValue().region); rc1.setPrefWidth(135);
+        TableColumn<RegionalRow, String> rc2 = new TableColumn<>("Assessed"); rc2.setCellValueFactory(d -> d.getValue().total); rc2.setPrefWidth(75);
+        TableColumn<RegionalRow, String> rc3 = new TableColumn<>("High/Crit"); rc3.setCellValueFactory(d -> d.getValue().highCrit); rc3.setPrefWidth(75);
+        TableColumn<RegionalRow, String> rc4 = new TableColumn<>("Highest"); rc4.setCellValueFactory(d -> d.getValue().highest); rc4.setPrefWidth(90);
+        TableColumn<RegionalRow, String> rc5 = new TableColumn<>("Latest UTC"); rc5.setCellValueFactory(d -> d.getValue().latestTime); rc5.setPrefWidth(125);
+        regTable.getColumns().addAll(rc1, rc2, rc3, rc4, rc5);
+        regTable.getSelectionModel().selectedItemProperty().addListener((o, ov, sel) -> {
+            if (sel != null && regionFilter.getItems().contains(sel.region.get())) {
+                regionFilter.setValue(sel.region.get());
+            }
+        });
+        VBox regCard = new VBox(8,
+                new Label("Regional Risk Overview (click row to filter)") {{ setStyle("-fx-font-size:14px;-fx-font-weight:bold;-fx-text-fill:#0F172A;"); }},
+                regTable);
+        regCard.setStyle(CARD_STYLE);
+        HBox.setHgrow(regCard, Priority.ALWAYS);
+        HBox row1 = new HBox(14, distCard, regCard);
+
+        // E & F. Historical Trends + Incident & Response Summary
+        CategoryAxis tx = new CategoryAxis();
+        NumberAxis ty = new NumberAxis(0, 100, 25);
+        analyticsTrendChart = new LineChart<>(tx, ty);
+        analyticsTrendChart.setPrefHeight(200);
+        analyticsTrendChart.setLegendVisible(false);
+        analyticsTrendChart.setAnimated(false);
+        VBox trendCard = new VBox(8,
+                new Label("Historical Risk Trends (Timestamped Assessments)") {{ setStyle("-fx-font-size:14px;-fx-font-weight:bold;-fx-text-fill:#0F172A;"); }},
+                analyticsTrendChart);
+        trendCard.setStyle(CARD_STYLE);
+        HBox.setHgrow(trendCard, Priority.ALWAYS);
+
+        incidentResponseLabel.setWrapText(true);
+        incidentResponseLabel.setStyle("-fx-text-fill: #334155;-fx-font-size:12.5px;");
+        VBox incSummaryCard = new VBox(10,
+                new Label("Incident & Response Readiness Summary") {{ setStyle("-fx-font-size:14px;-fx-font-weight:bold;-fx-text-fill:#0F172A;"); }},
+                incidentResponseLabel,
+                new Label("Note: Response-closure duration requires resolved timestamps on all incidents; missing timestamps are not estimated.") {{ setWrapText(true); setStyle("-fx-text-fill:#475569;-fx-font-size:11px;"); }});
+        incSummaryCard.setStyle(CARD_STYLE);
+        incSummaryCard.setPrefWidth(420);
+        HBox row2 = new HBox(14, trendCard, incSummaryCard);
+
+        // H. Detailed Assessed Locations Table (Filtered)
+        FilteredList<AnalyticsRow> filteredLocs = new FilteredList<>(analyticsRows, r -> true);
+        TableView<AnalyticsRow> locTable = new TableView<>(filteredLocs);
+        locTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        locTable.setPrefHeight(220);
+        TableColumn<AnalyticsRow, String> lc1 = new TableColumn<>("Location"); lc1.setCellValueFactory(d -> d.getValue().locationName); lc1.setPrefWidth(190);
+        TableColumn<AnalyticsRow, String> lc2 = new TableColumn<>("Region"); lc2.setCellValueFactory(d -> d.getValue().region); lc2.setPrefWidth(130);
+        TableColumn<AnalyticsRow, String> lc3 = new TableColumn<>("Risk Category"); lc3.setCellValueFactory(d -> d.getValue().category); lc3.setPrefWidth(115);
+        TableColumn<AnalyticsRow, String> lc4 = new TableColumn<>("Score"); lc4.setCellValueFactory(d -> d.getValue().score); lc4.setPrefWidth(80);
+        TableColumn<AnalyticsRow, String> lc5 = new TableColumn<>("Completeness"); lc5.setCellValueFactory(d -> d.getValue().completeness); lc5.setPrefWidth(105);
+        TableColumn<AnalyticsRow, String> lc6 = new TableColumn<>("Timestamp (UTC)"); lc6.setCellValueFactory(d -> d.getValue().timestamp); lc6.setPrefWidth(170);
+        locTable.getColumns().addAll(lc1, lc2, lc3, lc4, lc5, lc6);
+
+        refreshAnalyticsFilters = () -> {
+            String reg = regionFilter.getValue();
+            String cat = catFilter.getValue();
+            String q = searchBox.getText() == null ? "" : searchBox.getText().trim().toLowerCase();
+            filteredLocs.setPredicate(r -> {
+                if (!"All Regions".equals(reg) && !reg.equalsIgnoreCase(r.region.get())) return false;
+                if (!"ALL".equals(cat) && !cat.equalsIgnoreCase(r.category.get())) return false;
+                if (!q.isEmpty()) {
+                    return (r.locationName.get() + " " + r.region.get() + " " + r.locationId.get()).toLowerCase().contains(q);
+                }
+                return true;
+            });
+
+            int cLow = 0, cMod = 0, cHigh = 0, cCrit = 0;
+            for (AnalyticsRow r : filteredLocs) {
+                switch (r.category.get().toUpperCase()) {
+                    case "LOW": cLow++; break;
+                    case "MODERATE": cMod++; break;
+                    case "HIGH": cHigh++; break;
+                    case "CRITICAL": cCrit++; break;
+                }
+            }
+            repKpiAssessed.setText(String.valueOf(filteredLocs.size()));
+            repKpiHighCrit.setText(String.valueOf(cHigh + cCrit));
+            stateBarChart.getData().clear();
+            XYChart.Series<String, Number> s = new XYChart.Series<>();
+            s.getData().add(new XYChart.Data<>("LOW", cLow));
+            s.getData().add(new XYChart.Data<>("MODERATE", cMod));
+            s.getData().add(new XYChart.Data<>("HIGH", cHigh));
+            s.getData().add(new XYChart.Data<>("CRITICAL", cCrit));
+            stateBarChart.getData().add(s);
+        };
+        regionFilter.setOnAction(e -> refreshAnalyticsFilters.run());
+        catFilter.setOnAction(e -> refreshAnalyticsFilters.run());
+        searchBox.textProperty().addListener((o, ov, nv) -> refreshAnalyticsFilters.run());
+
+        VBox tableCard = new VBox(8,
+                new Label("Assessed Locations (Live GIS Risk Records)") {{ setStyle("-fx-font-size:14px;-fx-font-weight:bold;-fx-text-fill:#0F172A;"); }},
+                locTable);
+        tableCard.setStyle(CARD_STYLE);
+
+        // G. Generate Situation Report Panel (with clean Empty State)
+        ComboBox<String> stBox = new ComboBox<>(FXCollections.observableArrayList(
+                "", "meghalaya", "sikkim", "assam", "arunachal_pradesh", "manipur", "mizoram", "nagaland", "tripura"
+        ));
         stBox.setValue("");
-        Button genBtn = new Button("Generate situation report"); genBtn.setStyle(BTN_PRIMARY);
+        Button genBtn = new Button("Generate Situation Report");
+        genBtn.setStyle(BTN_PRIMARY);
+        Label genStatus = new Label("No report generated in this session yet. Select a region and click Generate Situation Report.");
+        genStatus.setStyle("-fx-text-fill:#475569;-fx-font-size:12px;");
+
         reportPreviewArea.setEditable(false);
-        reportPreviewArea.setPrefHeight(220);
+        reportPreviewArea.setWrapText(true);
+        reportPreviewArea.setPrefHeight(160);
+        reportPreviewArea.setVisible(false);
+        reportPreviewArea.setManaged(false);
 
-        genBtn.setOnAction(e -> runAsync(() -> {
-            String rep = api.generateSituationReport(stBox.getValue());
-            Platform.runLater(() -> reportPreviewArea.setText(rep));
-            refreshAllData();
-        }));
+        exportRepBtn.setOnAction(e -> {
+            javafx.stage.FileChooser fc = new javafx.stage.FileChooser();
+            fc.setInitialFileName("geosense_situation_report.json");
+            java.io.File out = fc.showSaveDialog(primaryStage);
+            if (out != null) {
+                try {
+                    java.nio.file.Files.writeString(out.toPath(), reportPreviewArea.getText());
+                    genStatus.setText("Exported report to " + out.getName());
+                } catch (Exception ex) {
+                    genStatus.setText("Export failed: " + ex.getMessage());
+                }
+            }
+        });
 
-        VBox card = new VBox(12, new Label("State risk distribution") {{ setStyle("-fx-font-weight:bold; -fx-font-size:15px;"); }},
-                stateBarChart, new HBox(10, stBox, genBtn), reportPreviewArea);
-        card.setStyle(CARD_STYLE);
-        return card;
+        genBtn.setOnAction(e -> {
+            genBtn.setDisable(true);
+            genStatus.setText("Generating verified situation report...");
+            runAsync(() -> {
+                try {
+                    String rep = api.generateSituationReport(stBox.getValue());
+                    Platform.runLater(() -> {
+                        reportPreviewArea.setText(rep);
+                        reportPreviewArea.setVisible(true);
+                        reportPreviewArea.setManaged(true);
+                        exportRepBtn.setDisable(false);
+                        genStatus.setText("Situation report generated & persisted (" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")) + ").");
+                    });
+                    refreshAllData();
+                } catch (Exception ex) {
+                    Platform.runLater(() -> genStatus.setText("Report generation failed: " + ex.getMessage()));
+                } finally {
+                    Platform.runLater(() -> genBtn.setDisable(false));
+                }
+            });
+        });
+
+        VBox reportCard = new VBox(10,
+                new Label("Generate Authority Situation Report") {{ setStyle("-fx-font-size:14px;-fx-font-weight:bold;-fx-text-fill:#0F172A;"); }},
+                new HBox(10, new Label("Scope:") {{ setStyle("-fx-text-fill:#475569;"); }}, stBox, genBtn) {{ setAlignment(Pos.CENTER_LEFT); }},
+                genStatus,
+                reportPreviewArea);
+        reportCard.setStyle(CARD_STYLE);
+
+        return new VBox(14, headerCard, kpiRow, row1, row2, tableCard, reportCard);
     }
 
     // =========================================================
-    // PAGE 9: SYSTEM ADMINISTRATION
+    // PAGE 9: SYSTEM ADMINISTRATION (STRUCTURED AUDIT TABLE)
     // =========================================================
     private Node buildAdminPage() {
-        auditLogArea.setEditable(false);
-        auditLogArea.setPrefHeight(420);
-        auditLogArea.setText("Connect as Authority to load administrative audit logs.");
-        VBox card = new VBox(12, new Label("Administrative audit log & system health") {{ setStyle("-fx-font-weight:bold; -fx-font-size:15px;"); }}, auditLogArea);
+        TableView<AuditRow> audTable = new TableView<>(auditRows);
+        audTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        audTable.setPrefHeight(420);
+        TableColumn<AuditRow, String> ac1 = new TableColumn<>("Timestamp (UTC)"); ac1.setCellValueFactory(d -> d.getValue().timestamp); ac1.setPrefWidth(170);
+        TableColumn<AuditRow, String> ac2 = new TableColumn<>("Actor Role"); ac2.setCellValueFactory(d -> d.getValue().actorRole); ac2.setPrefWidth(110);
+        TableColumn<AuditRow, String> ac3 = new TableColumn<>("Action"); ac3.setCellValueFactory(d -> d.getValue().action); ac3.setPrefWidth(210);
+        TableColumn<AuditRow, String> ac4 = new TableColumn<>("Target Type"); ac4.setCellValueFactory(d -> d.getValue().targetType); ac4.setPrefWidth(130);
+        TableColumn<AuditRow, String> ac5 = new TableColumn<>("Target ID"); ac5.setCellValueFactory(d -> d.getValue().targetId); ac5.setPrefWidth(150);
+        audTable.getColumns().addAll(ac1, ac2, ac3, ac4, ac5);
+
+        Label sysInfo = new Label("Backend API: " + api.getBaseUrl() + "  |  Database: SQLite (geosense.db) + PostGIS DDL ready");
+        sysInfo.setStyle("-fx-text-fill:#475569;-fx-font-size:12px;");
+
+        VBox card = new VBox(12,
+                new Label("System Settings & Administrative Audit Log") {{ setStyle("-fx-font-weight:bold;-fx-font-size:15px;-fx-text-fill:#0F172A;"); }},
+                sysInfo, audTable);
         card.setStyle(CARD_STYLE);
         return card;
     }
@@ -1324,6 +1750,10 @@ public class GeoSenseAuthorityApp extends Application {
         String inspJson = api.getInspections();
         String audJson = api.getAuditLogs();
         String hsJson = api.getGisHotspots();
+        String riskFeatsJson = "";
+        try {
+            riskFeatsJson = api.getGisRiskFeatures();
+        } catch (Exception ignored) {}
 
         String trendsJson = "";
         try {
@@ -1340,6 +1770,7 @@ public class GeoSenseAuthorityApp extends Application {
         List<String> alertObjs = ApiClient.splitJsonObjectsInArray(alertsJson, "alerts");
         List<String> inspObjs = ApiClient.splitJsonObjectsInArray(inspJson, "inspections");
         List<String> hsObjs = ApiClient.splitJsonObjectsInArray(hsJson, "hotspots");
+        List<String> riskFeatObjs = riskFeatsJson.isEmpty() ? List.of() : ApiClient.splitJsonObjectsInArray(riskFeatsJson, "features");
         List<String> trendPts = trendsJson.isEmpty() ? List.of() : ApiClient.splitJsonObjectsInArray(trendsJson, "timeline");
 
         // Sum state distribution counts from /authority/analytics
@@ -1366,7 +1797,7 @@ public class GeoSenseAuthorityApp extends Application {
             incidentBadge.setText(String.valueOf(pendingInc));
             syncLabel.setText("Last sync: " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")));
             livePill.setText("● LIVE");
-            livePill.setStyle("-fx-background-color: #10B981; -fx-text-fill: #0B1427; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
+            livePill.setStyle("-fx-background-color: #10B981; -fx-text-fill: #053324; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
 
             if (!finalLatestRisk.isEmpty()) {
                 double score = Double.parseDouble(ApiClient.extractJsonNumber(finalLatestRisk, "risk_score"));
@@ -1408,7 +1839,7 @@ public class GeoSenseAuthorityApp extends Application {
                 incidentRows.add(row);
                 if (i < 3) {
                     Label l = new Label("• " + row.category.get() + " (" + row.status.get() + ") — " + row.state.get());
-                    l.setStyle("-fx-font-size: 12px; -fx-text-fill: #E2E8F0;");
+                    l.setStyle("-fx-font-size: 12px; -fx-text-fill: #334155;");
                     recentIncidentsBox.getChildren().add(l);
                 }
             }
@@ -1461,15 +1892,104 @@ public class GeoSenseAuthorityApp extends Application {
             lastHotspots = hsObjs;
             drawMapCanvas(dashMapCanvas, hsObjs);
             drawMapCanvas(monitorMapCanvas, hsObjs);
-            auditLogArea.setText(audJson);
+            auditRows.clear();
+            for (String ao : ApiClient.splitJsonObjectsInArray(audJson, "logs")) {
+                String ts = ApiClient.extractJsonString(ao, "timestamp");
+                auditRows.add(new AuditRow(
+                        ts.length() >= 19 ? ts.substring(0, 19) + "Z" : ts,
+                        ApiClient.extractJsonString(ao, "actor_role"),
+                        ApiClient.extractJsonString(ao, "action"),
+                        ApiClient.extractJsonString(ao, "target_type"),
+                        ApiClient.extractJsonString(ao, "target_id")
+                ));
+            }
 
-            // Populate BarChart with real state counts
-            stateBarChart.getData().clear();
-            XYChart.Series<String, Number> s = new XYChart.Series<>();
-            s.setName("Assessed Locations");
-            s.getData().add(new XYChart.Data<>("Total", totalRisk));
-            s.getData().add(new XYChart.Data<>("High/Crit", high + crit));
-            stateBarChart.getData().add(s);
+            // Populate Reports & Analytics KPIs, tables, and charts
+            int pendingAlertsCnt = 0;
+            for (AlertRow a : alertRows) {
+                if ("PENDING_REVIEW".equalsIgnoreCase(a.status.get())) pendingAlertsCnt++;
+            }
+            int pendingResCnt = 0;
+            int availVerShelters = 0;
+            for (ResourceRow r : resourceRows) {
+                if ("PENDING".equalsIgnoreCase(r.verification.get())) pendingResCnt++;
+                if ("VERIFIED".equalsIgnoreCase(r.verification.get()) && "OPERATIONAL".equalsIgnoreCase(r.operational.get())
+                        && ("AVAILABLE".equalsIgnoreCase(r.availability.get()) || "LIMITED".equalsIgnoreCase(r.availability.get()))) {
+                    availVerShelters++;
+                }
+            }
+            int verifiedIncCnt = 0;
+            for (IncidentRow inc : incidentRows) {
+                if ("VERIFIED".equalsIgnoreCase(inc.status.get())) verifiedIncCnt++;
+            }
+            repKpiIncidents.setText(String.valueOf(incidentRows.size()));
+            repKpiShelters.setText(String.valueOf(availVerShelters));
+            repKpiPending.setText(String.valueOf(pendingInc + pendingAlertsCnt + pendingResCnt));
+            incidentResponseLabel.setText(String.format(
+                    "Total Incidents: %d (%d verified, %d pending/other)\n" +
+                    "Alerts Pending Review: %d (of %d total)\n" +
+                    "Resources: %d total (%d verified & operational/available, %d pending verification)\n" +
+                    "Field Inspections Logged: %d",
+                    incidentRows.size(), verifiedIncCnt, Math.max(0, incidentRows.size() - verifiedIncCnt),
+                    pendingAlertsCnt, alertRows.size(),
+                    resourceRows.size(), availVerShelters, pendingResCnt,
+                    inspectionRows.size()
+            ));
+
+            analyticsRows.clear();
+            Map<String, int[]> regCounts = new LinkedHashMap<>();
+            Map<String, String> regLatest = new HashMap<>();
+            Map<String, String> regHighest = new HashMap<>();
+            for (String f : riskFeatObjs) {
+                String lid = ApiClient.extractJsonString(f, "location_id");
+                String lname = ApiClient.extractJsonString(f, "location_name");
+                String reg = ApiClient.extractJsonString(f, "region");
+                if (reg.isEmpty()) reg = "Unassigned";
+                String rcat = ApiClient.extractJsonString(f, "risk_category");
+                String rscore = ApiClient.extractJsonNumber(f, "risk_score");
+                String comp = ApiClient.extractJsonNumber(f, "completeness_score");
+                String tsStr = ApiClient.extractJsonString(f, "timestamp");
+                analyticsRows.add(new AnalyticsRow(
+                        lid, lname.isEmpty() ? lid : lname, reg, rcat, rscore,
+                        String.format("%.0f%%", Double.parseDouble(comp) * 100.0),
+                        tsStr.length() >= 19 ? tsStr.substring(0, 19) + "Z" : tsStr
+                ));
+                int[] arr = regCounts.computeIfAbsent(reg, k -> new int[2]);
+                arr[0]++;
+                if ("HIGH".equalsIgnoreCase(rcat) || "CRITICAL".equalsIgnoreCase(rcat)) arr[1]++;
+                if (!regLatest.containsKey(reg) || tsStr.compareTo(regLatest.get(reg)) > 0) {
+                    regLatest.put(reg, tsStr.length() >= 16 ? tsStr.substring(0, 16) + "Z" : tsStr);
+                }
+                String curH = regHighest.getOrDefault(reg, "LOW");
+                if ("CRITICAL".equalsIgnoreCase(rcat) || ("HIGH".equalsIgnoreCase(rcat) && !"CRITICAL".equalsIgnoreCase(curH))
+                        || ("MODERATE".equalsIgnoreCase(rcat) && "LOW".equalsIgnoreCase(curH))) {
+                    regHighest.put(reg, rcat);
+                }
+            }
+            regionalRows.clear();
+            for (Map.Entry<String, int[]> en : regCounts.entrySet()) {
+                regionalRows.add(new RegionalRow(
+                        en.getKey(),
+                        String.valueOf(en.getValue()[0]),
+                        String.valueOf(en.getValue()[1]),
+                        regHighest.getOrDefault(en.getKey(), "LOW"),
+                        regLatest.getOrDefault(en.getKey(), "N/A")
+                ));
+            }
+            if (analyticsTrendChart != null) {
+                analyticsTrendChart.getData().clear();
+                if (!trendPts.isEmpty()) {
+                    XYChart.Series<String, Number> ts2 = new XYChart.Series<>();
+                    for (int i = Math.max(0, trendPts.size() - 8); i < trendPts.size(); i++) {
+                        double sc = Double.parseDouble(ApiClient.extractJsonNumber(trendPts.get(i), "risk_score"));
+                        String tStr = ApiClient.extractJsonString(trendPts.get(i), "assessment_time");
+                        String lbl = tStr.length() >= 16 ? tStr.substring(5, 10) + " " + tStr.substring(11, 16) : "T" + (i + 1);
+                        ts2.getData().add(new XYChart.Data<>(lbl, sc));
+                    }
+                    analyticsTrendChart.getData().add(ts2);
+                }
+            }
+            refreshAnalyticsFilters.run();
         });
     }
 
@@ -1612,8 +2132,8 @@ public class GeoSenseAuthorityApp extends Application {
 
     private VBox makeKpiCard(String title, Label valLbl, String accentHex, String sub) {
         Label t = new Label(title);
-        t.setStyle("-fx-text-fill: #9BAFC7; -fx-font-size: 12px;");
-        valLbl.setStyle("-fx-text-fill: #F3F7FC; -fx-font-size: 26px; -fx-font-weight: bold;");
+        t.setStyle("-fx-text-fill: #475569; -fx-font-size: 12px;");
+        valLbl.setStyle("-fx-text-fill: #0F172A; -fx-font-size: 26px; -fx-font-weight: bold;");
         Label s = new Label(sub);
         s.setStyle("-fx-text-fill: " + accentHex + "; -fx-font-size: 11px;");
         VBox card = new VBox(4, t, valLbl, s);
@@ -1683,6 +2203,34 @@ public class GeoSenseAuthorityApp extends Application {
             this.id = new SimpleStringProperty(id); this.officerId = new SimpleStringProperty(officerId);
             this.state = new SimpleStringProperty(state); this.status = new SimpleStringProperty(status);
             this.observations = new SimpleStringProperty(observations);
+        }
+    }
+
+    public static class AnalyticsRow {
+        final SimpleStringProperty locationId, locationName, region, category, score, completeness, timestamp;
+        AnalyticsRow(String locationId, String locationName, String region, String category, String score, String completeness, String timestamp) {
+            this.locationId = new SimpleStringProperty(locationId); this.locationName = new SimpleStringProperty(locationName);
+            this.region = new SimpleStringProperty(region); this.category = new SimpleStringProperty(category);
+            this.score = new SimpleStringProperty(score); this.completeness = new SimpleStringProperty(completeness);
+            this.timestamp = new SimpleStringProperty(timestamp);
+        }
+    }
+
+    public static class RegionalRow {
+        final SimpleStringProperty region, total, highCrit, highest, latestTime;
+        RegionalRow(String region, String total, String highCrit, String highest, String latestTime) {
+            this.region = new SimpleStringProperty(region); this.total = new SimpleStringProperty(total);
+            this.highCrit = new SimpleStringProperty(highCrit); this.highest = new SimpleStringProperty(highest);
+            this.latestTime = new SimpleStringProperty(latestTime);
+        }
+    }
+
+    public static class AuditRow {
+        final SimpleStringProperty timestamp, actorRole, action, targetType, targetId;
+        AuditRow(String timestamp, String actorRole, String action, String targetType, String targetId) {
+            this.timestamp = new SimpleStringProperty(timestamp); this.actorRole = new SimpleStringProperty(actorRole);
+            this.action = new SimpleStringProperty(action); this.targetType = new SimpleStringProperty(targetType);
+            this.targetId = new SimpleStringProperty(targetId);
         }
     }
 
