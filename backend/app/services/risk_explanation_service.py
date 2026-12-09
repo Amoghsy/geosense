@@ -12,6 +12,7 @@ FACTOR_LABELS: Dict[str, str] = {
     "forecast_rainfall": "Upcoming Forecast Rainfall",
     "baseline_susceptibility": "Baseline Multimodal Susceptibility (Phase 2)",
     "terrain": "Terrain & Slope Attributes",
+    "soil_moisture": "Volumetric Soil Moisture (m3/m3)",
     "satellite_detection": "Satellite Landslide Evidence (Phase 1 Prithvi)",
 }
 
@@ -59,6 +60,7 @@ class RiskExplanationService:
         awi = rain.get("awi_proxy", {})
         susc = record.get("susceptibility_info") or {}
         terr = record.get("terrain_info") or {}
+        sm = record.get("soil_moisture_info") or {}
         sat = record.get("satellite_detection_evidence") or {}
 
         raw_map = {
@@ -105,6 +107,15 @@ class RiskExplanationService:
                 "source": "User/GIS Terrain Elevation & Slope",
                 "timestamp": record.get("assessment_time"),
                 "stale": False if terr.get("available") else None,
+            },
+            "soil_moisture": {
+                "raw": (
+                    {"soil_moisture_m3_m3": sm.get("soil_moisture_m3_m3"), "depth_cm": sm.get("depth_cm")}
+                    if sm.get("available") else None
+                ),
+                "source": sm.get("source") or "Open-Meteo Surface Soil Moisture",
+                "timestamp": sm.get("observation_time") or record.get("assessment_time"),
+                "stale": False if sm.get("available") else None,
             },
             "satellite_detection": {
                 "raw": (

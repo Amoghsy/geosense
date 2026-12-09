@@ -188,3 +188,85 @@ def test_end_to_end_npy_inference_without_georef():
     assert data["geographic"]["has_georeference"] is False
     assert data["files"]["geojson_map"] is None
     assert client.get(f"/susceptibility/analyze/{data['analysis_id']}/map").status_code == 404
+
+
+def test_susceptibility_level_classification():
+    from app.ml.susceptibility_inference import classify_susceptibility_level
+
+    assert classify_susceptibility_level(0.05) == "LOW"
+    assert classify_susceptibility_level(0.20) == "MODERATE"
+    assert classify_susceptibility_level(0.35) == "HIGH"
+    assert classify_susceptibility_level(0.75) == "VERY HIGH"
+
+
+def test_location_susceptibility_validation_and_provider_errors():
+    from unittest.mock import AsyncMock, patch
+    from app.services.stac_service import stac_service, StacUnavailableError, NoSuitableSceneError
+
+    bad = client.post("/susceptibility/analyze-location", json={"latitude": 99.0, "longitude": 91.7})
+    assert bad.status_code == 422
+
+    with patch.object(
+        stac_service,
+        "fetch_multimodal_6band_aoi",
+        new=AsyncMock(side_effect=StacUnavailableError("DEM provider unavailable")),
+    ):
+        r503 = client.post(
+            "/susceptibility/analyze-location",
+            json={"latitude": 25.2702, "longitude": 91.7323, "aoi_radius_km": 2.0},
+        )
+        assert r503.status_code == 503
+
+    with patch.object(
+        stac_service,
+        "fetch_multimodal_6band_aoi",
+        new=AsyncMock(side_effect=NoSuitableSceneError("No DEM tile")),
+    ):
+        r404 = client.post(
+            "/susceptibility/analyze-location",
+            json={"latitude": 25.2702, "longitude": 91.7323, "aoi_radius_km": 2.0},
+        )
+        assert r404.status_code == 404
+
+
+def test_location_susceptibility_end_to_end_mocked_fetch():
+    from unittest.mock import AsyncMock, patch
+    from app.services.stac_service import stac_service, build_aoi_bbox
+    from app.schemas.satellite_schema import SceneMetadata
+
+    tif_path = os.path.join(TESTS_DIR, "sample_multimodal_6band.tif")
+    aoi_bbox = build_aoi_bbox(25.5788, 91.8933, 2.0)
+    mock_scene = SceneMetadata(
+        scene_id="S2A_PHASE2_MOCK",
+        provider="Microsoft Planetary Computer",
+        collection="sentinel-2-l2a",
+        acquisition_date="2026-12-01T04:30:00Z",
+        cloud_cover=2.5,
+        bbox=[91.5, 25.0, 92.2, 26.0],
+        aoi_coverage_ratio=1.0,
+        available_required_bands=["BLUE", "GREEN", "RED", "NIR_BROAD", "SWIR_1", "SWIR_2"],
+        missing_required_bands=[],
+        is_compatible=True,
+        rank_score=195.0,
+    )
+    sources = {
+        "optical_nir_source": "Microsoft Planetary Computer (sentinel-2-l2a: S2A_PHASE2_MOCK)",
+        "dem_source": "Microsoft Planetary Computer (cop-dem-glo-30, 30m)",
+    }
+
+    with patch.object(
+        stac_service,
+        "fetch_multimodal_6band_aoi",
+        new=AsyncMock(return_value=(tif_path, mock_scene, aoi_bbox, sources)),
+    ):
+        resp = client.post(
+            "/susceptibility/analyze-location",
+            json={"latitude": 25.5788, "longitude": 91.8933, "aoi_radius_km": 2.0, "region_id": "meghalaya"},
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["prediction"]["susceptibility_level"] in {"LOW", "MODERATE", "HIGH", "VERY HIGH"}
+        assert body["geographic"]["wgs84_bounds"] is not None
+        assert body["files"]["susceptibility_raster"] is not None
+        assert "cop-dem-glo-30" in body["source_metadata"]["dem_source"]
+        assert client.get(body["files"]["susceptibility_raster"]).status_code == 200

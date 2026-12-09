@@ -6,6 +6,8 @@
   <title>GeoSense Phase 2 — Multimodal Landslide Susceptibility</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     :root {
       --bg-dark: #0f172a;
@@ -65,6 +67,13 @@
     .dl-row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
     .dl { background: var(--bg-subtle); border: 1px solid var(--border); color: var(--text); padding: 0.45rem 0.9rem; border-radius: 6px; text-decoration: none; font-size: 0.82rem; }
     .dl:hover { border-color: var(--blue); color: var(--blue); }
+    .mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; background: var(--bg-subtle); padding: 0.3rem; border-radius: 8px; border: 1px solid var(--border); }
+    .mode-btn { background: transparent; border: none; color: var(--muted); padding: 0.45rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+    .mode-btn.active { background: var(--amber); color: #0f172a; }
+    #susceptibility-map { width: 100%; height: 290px; border-radius: 8px; border: 1px solid var(--border); z-index: 1; }
+    .legend-bar { display: flex; gap: 0.9rem; flex-wrap: wrap; font-size: 0.74rem; color: var(--muted); align-items: center; }
+    .leg-item { display: flex; align-items: center; gap: 0.35rem; }
+    .leg-dot { width: 11px; height: 11px; border-radius: 3px; }
   </style>
 </head>
 <body>
@@ -97,65 +106,111 @@
 
   <main>
     <div class="panel">
-      <div class="panel-title">Multimodal Input & Region</div>
+      <div class="panel-title">Multimodal Input & Location</div>
 
-      <div>
-        <label for="region">North Eastern India Region</label>
-        <select id="region">
-          <option value="">-- Select State (Optional) --</option>
-          <option value="meghalaya">Meghalaya</option>
-          <option value="sikkim">Sikkim</option>
-          <option value="assam">Assam</option>
-          <option value="arunachal_pradesh">Arunachal Pradesh</option>
-          <option value="manipur">Manipur</option>
-          <option value="mizoram">Mizoram</option>
-          <option value="nagaland">Nagaland</option>
-          <option value="tripura">Tripura</option>
-        </select>
+      <div class="mode-switch">
+        <button id="m-loc-btn" class="mode-btn active" type="button">📍 Location Search</button>
+        <button id="m-up-btn" class="mode-btn" type="button">📁 Upload 6-Band</button>
       </div>
 
-      <div class="row2">
+      <div id="loc-panel" style="display:flex; flex-direction:column; gap:0.85rem;">
         <div>
-          <label for="lat">Latitude (Optional)</label>
-          <input type="number" step="0.0001" id="lat" placeholder="e.g. 25.5788">
+          <label for="loc-name">Location Name (or click map)</label>
+          <div style="display:flex; gap:0.5rem;">
+            <input type="text" id="loc-name" value="Cherrapunji, Meghalaya" placeholder="e.g. Cherrapunji, Meghalaya">
+            <button id="find-loc-btn" type="button" style="background:var(--bg-subtle); color:var(--blue); border:1px solid var(--blue); border-radius:6px; padding:0 0.85rem; cursor:pointer; font-weight:600;">Find</button>
+          </div>
+          <div id="loc-candidates" style="display:none; flex-direction:column; gap:0.35rem; margin-top:0.4rem;"></div>
+          <div id="loc-coords-readout" style="font-size:0.74rem; font-family:var(--mono); color:var(--blue); margin-top:0.3rem;">Selected: 25.2702° N, 91.7323° E</div>
         </div>
+
+        <div class="row2">
+          <div>
+            <label for="aoi-radius">AOI Radius (km)</label>
+            <input type="number" step="0.5" min="0.5" max="10" id="aoi-radius" value="2.0">
+          </div>
+          <div>
+            <label for="max-cloud">Max Cloud (%)</label>
+            <input type="number" step="5" min="0" max="100" id="max-cloud" value="30">
+          </div>
+        </div>
+
         <div>
-          <label for="lon">Longitude (Optional)</label>
-          <input type="number" step="0.0001" id="lon" placeholder="e.g. 91.8933">
+          <label for="scene-id-opt">Sentinel-2 Scene ID (Optional, from Phase 1)</label>
+          <input type="text" id="scene-id-opt" placeholder="Auto-select clearest scene if blank">
         </div>
+
+        <button id="run-loc-btn" class="btn" type="button">Analyze Baseline Susceptibility</button>
       </div>
 
-      <div>
-        <label for="source">Data Source Attribution</label>
-        <input type="text" id="source" placeholder="e.g. Sentinel-2 L2A + SRTM 30m DEM">
+      <div id="upload-panel" style="display:none; flex-direction:column; gap:0.85rem;">
+        <div>
+          <label for="region">North Eastern India Region</label>
+          <select id="region">
+            <option value="">-- Select State (Optional) --</option>
+            <option value="meghalaya">Meghalaya</option>
+            <option value="sikkim">Sikkim</option>
+            <option value="assam">Assam</option>
+            <option value="arunachal_pradesh">Arunachal Pradesh</option>
+            <option value="manipur">Manipur</option>
+            <option value="mizoram">Mizoram</option>
+            <option value="nagaland">Nagaland</option>
+            <option value="tripura">Tripura</option>
+          </select>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label for="lat">Latitude (Optional)</label>
+            <input type="number" step="0.0001" id="lat" value="25.2702">
+          </div>
+          <div>
+            <label for="lon">Longitude (Optional)</label>
+            <input type="number" step="0.0001" id="lon" value="91.7323">
+          </div>
+        </div>
+
+        <div>
+          <label for="source">Data Source Attribution</label>
+          <input type="text" id="source" placeholder="e.g. Sentinel-2 L2A + Copernicus GLO-30 DEM">
+        </div>
+
+        <div class="dropzone">
+          <input type="file" id="file-input" accept=".tif,.tiff,.npy">
+          <div style="font-size:1.6rem;">🛰️</div>
+          <div style="font-size:0.88rem; font-weight:600; margin-top:0.35rem;">Upload 6-Channel GeoTIFF (.tif) or NumPy (.npy)</div>
+          <div style="font-size:0.74rem; color:var(--muted); margin-top:0.25rem;">Channels: [B4 Red, B3 Green, B2 Blue, B8 NIR, DEM, Slope]</div>
+        </div>
+
+        <div id="file-info" style="font-size:0.8rem; color:var(--blue); display:none;"></div>
+
+        <button id="run-btn" class="btn" disabled>Run Susceptibility Analysis</button>
       </div>
-
-      <div class="dropzone">
-        <input type="file" id="file-input" accept=".tif,.tiff,.npy">
-        <div style="font-size:1.6rem;">🛰️</div>
-        <div style="font-size:0.88rem; font-weight:600; margin-top:0.35rem;">Upload 6-Channel GeoTIFF (.tif) or NumPy (.npy)</div>
-        <div style="font-size:0.74rem; color:var(--muted); margin-top:0.25rem;">Channels: [B4 Red, B3 Green, B2 Blue, B8 NIR, DEM, Slope]</div>
-      </div>
-
-      <div id="file-info" style="font-size:0.8rem; color:var(--blue); display:none;"></div>
-
-      <button id="run-btn" class="btn" disabled>Run Susceptibility Analysis</button>
 
       <div id="err-box" class="alert alert-err"></div>
 
       <div style="border-top:1px solid var(--border); padding-top:0.8rem; font-size:0.75rem; color:var(--muted);">
-        <strong>Model Specs:</strong><br>
+        <strong>Model & Data Specs:</strong><br>
         Repo: <code>vinukatashidu/landslide-detection-multimodal</code><br>
-        Optimal Threshold: <code>0.291</code> (High-Recall 91%, ROC-AUC 0.7371)<br>
-        Rejects 3-band RGB photos (missing NIR, DEM, Slope are never fabricated).
+        Inputs: Sentinel-2 L2A (B4, B3, B2, B8) + Copernicus GLO-30 DEM & Slope<br>
+        Threshold: <code>0.291</code> (Relative baseline score, not calibrated probability).
       </div>
     </div>
 
     <div class="panel">
-      <div class="panel-title">Susceptibility Output & Metadata</div>
+      <div class="panel-title">Susceptibility Map & Output</div>
 
-      <div id="empty-state" style="text-align:center; padding:4rem 1rem; color:var(--muted); border:2px dashed var(--border); border-radius:10px;">
-        Upload a 6-channel multimodal patch (.tif or .npy) to inspect the model's susceptibility score, terrain preview, and geographic metadata.
+      <div id="susceptibility-map"></div>
+      <div class="legend-bar">
+        <strong style="color:var(--text);">Susceptibility Legend:</strong>
+        <span class="leg-item"><span class="leg-dot" style="background:#10b981;"></span> LOW (&lt;0.15)</span>
+        <span class="leg-item"><span class="leg-dot" style="background:#f59e0b;"></span> MODERATE (0.15–0.291)</span>
+        <span class="leg-item"><span class="leg-dot" style="background:#f97316;"></span> HIGH (0.291–0.60)</span>
+        <span class="leg-item"><span class="leg-dot" style="background:#ef4444;"></span> VERY HIGH (&ge;0.60)</span>
+      </div>
+
+      <div id="empty-state" style="text-align:center; padding:2.5rem 1rem; color:var(--muted); border:2px dashed var(--border); border-radius:10px;">
+        Search a location name or click the map, then click <strong>Analyze Baseline Susceptibility</strong> to retrieve Sentinel-2 + Copernicus DEM/Slope and run the multimodal model.
       </div>
 
       <div id="results" style="display:none; flex-direction:column; gap:1.1rem;">
@@ -202,6 +257,7 @@
         <div class="dl-row">
           <a id="dl-json" class="dl" href="#" download>⬇️ Result Metadata (JSON)</a>
           <a id="dl-map" class="dl" href="#" download style="display:none;">⬇️ Susceptibility GeoJSON</a>
+          <a id="dl-raster" class="dl" href="#" download style="display:none;">⬇️ Susceptibility GeoTIFF</a>
         </div>
       </div>
     </div>
@@ -219,6 +275,135 @@
 
     let selectedFile = null;
     let currentData = null;
+    let selLat = 25.2702;
+    let selLon = 91.7323;
+    let lastFoundName = 'Cherrapunji, Meghalaya';
+
+    // Mode switch
+    const mLocBtn = document.getElementById('m-loc-btn');
+    const mUpBtn = document.getElementById('m-up-btn');
+    const locPanel = document.getElementById('loc-panel');
+    const upPanel = document.getElementById('upload-panel');
+    mLocBtn.addEventListener('click', () => {
+      mLocBtn.classList.add('active'); mUpBtn.classList.remove('active');
+      locPanel.style.display = 'flex'; upPanel.style.display = 'none';
+    });
+    mUpBtn.addEventListener('click', () => {
+      mUpBtn.classList.add('active'); mLocBtn.classList.remove('active');
+      upPanel.style.display = 'flex'; locPanel.style.display = 'none';
+    });
+
+    // Leaflet Map
+    const map = L.map('susceptibility-map').setView([selLat, selLon], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+    let marker = L.marker([selLat, selLon]).addTo(map);
+    let aoiRect = null;
+    let suscGeoJsonLayer = null;
+
+    function updateMapAoi(pan = false) {
+      const rKm = parseFloat(document.getElementById('aoi-radius').value) || 2.0;
+      document.getElementById('loc-coords-readout').textContent = `Selected: ${selLat.toFixed(4)}° N, ${selLon.toFixed(4)}° E`;
+      document.getElementById('lat').value = selLat.toFixed(4);
+      document.getElementById('lon').value = selLon.toFixed(4);
+      marker.setLatLng([selLat, selLon]);
+      const dLat = rKm / 111.32;
+      const dLon = rKm / (111.32 * Math.max(0.1, Math.cos(selLat * Math.PI / 180)));
+      if (aoiRect) map.removeLayer(aoiRect);
+      aoiRect = L.rectangle([[selLat - dLat, selLon - dLon], [selLat + dLat, selLon + dLon]], { color: '#38bdf8', weight: 2, fillOpacity: 0.06 }).addTo(map);
+      if (pan) map.setView([selLat, selLon], 12);
+    }
+    updateMapAoi(false);
+    document.getElementById('aoi-radius').addEventListener('change', () => updateMapAoi(false));
+
+    map.on('click', (e) => {
+      selLat = e.latlng.lat;
+      selLon = e.latlng.lng;
+      document.getElementById('loc-name').value = `${selLat.toFixed(4)}, ${selLon.toFixed(4)}`;
+      lastFoundName = document.getElementById('loc-name').value;
+      updateMapAoi(false);
+    });
+
+    async function findLocation(autoFirst = false) {
+      const q = document.getElementById('loc-name').value.trim();
+      if (!q || q.length < 2) return false;
+      const candEl = document.getElementById('loc-candidates');
+      try {
+        const res = await fetch(`/satellite/geocode?q=${encodeURIComponent(q)}&limit=5`);
+        const data = await res.json();
+        const items = data.results || [];
+        if (!items.length) {
+          errBox.textContent = `No location found for "${q}".`;
+          errBox.className = 'alert alert-err visible';
+          return false;
+        }
+        if (autoFirst || items.length === 1) {
+          selLat = items[0].latitude;
+          selLon = items[0].longitude;
+          lastFoundName = q;
+          candEl.style.display = 'none';
+          updateMapAoi(true);
+          return true;
+        }
+        candEl.innerHTML = '';
+        candEl.style.display = 'flex';
+        items.forEach(it => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.style.cssText = 'text-align:left; background:var(--bg-subtle); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:0.45rem 0.6rem; cursor:pointer; font-size:0.75rem;';
+          b.textContent = `${it.display_name} (${it.latitude.toFixed(3)}, ${it.longitude.toFixed(3)})`;
+          b.onclick = () => {
+            selLat = it.latitude; selLon = it.longitude;
+            document.getElementById('loc-name').value = it.display_name.split(',')[0];
+            lastFoundName = document.getElementById('loc-name').value;
+            candEl.style.display = 'none';
+            updateMapAoi(true);
+          };
+          candEl.appendChild(b);
+        });
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    document.getElementById('find-loc-btn').addEventListener('click', () => findLocation(false));
+
+    const runLocBtn = document.getElementById('run-loc-btn');
+    runLocBtn.addEventListener('click', async () => {
+      errBox.className = 'alert alert-err';
+      const typed = document.getElementById('loc-name').value.trim();
+      if (typed && typed !== lastFoundName && !/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(typed)) {
+        await findLocation(true);
+      }
+      runLocBtn.disabled = true;
+      runLocBtn.textContent = 'Retrieving Sentinel-2 + DEM & Running Model...';
+      try {
+        const body = {
+          latitude: selLat,
+          longitude: selLon,
+          aoi_radius_km: parseFloat(document.getElementById('aoi-radius').value) || 2.0,
+          max_cloud_cover: parseFloat(document.getElementById('max-cloud').value) || 30.0,
+          scene_id: document.getElementById('scene-id-opt').value.trim() || null
+        };
+        const res = await fetch('/susceptibility/analyze-location', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail?.message || data.detail || 'Location susceptibility analysis failed.');
+        await render(data);
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.className = 'alert alert-err visible';
+      } finally {
+        runLocBtn.disabled = false;
+        runLocBtn.textContent = 'Analyze Baseline Susceptibility';
+      }
+    });
 
     async function checkStatus() {
       try {
@@ -279,13 +464,14 @@
       }
     });
 
-    function render(d) {
+    async function render(d) {
       currentData = d;
       emptyState.style.display = 'none';
       resultsDiv.style.display = 'flex';
 
       const mClass = document.getElementById('m-class');
-      mClass.textContent = d.prediction.susceptibility_class;
+      const level = d.prediction.susceptibility_level || d.prediction.susceptibility_class;
+      mClass.textContent = `${level} (${d.prediction.susceptibility_class})`;
       mClass.className = d.prediction.is_susceptible ? 'mval vuln' : 'mval safe';
 
       document.getElementById('m-score').textContent = `${d.prediction.susceptibility_score.toFixed(4)} (thr ${d.prediction.decision_threshold})`;
@@ -308,11 +494,38 @@
 
       document.getElementById('dl-json').href = d.files.metadata_json;
       const dlMap = document.getElementById('dl-map');
+      const dlRaster = document.getElementById('dl-raster');
       const tabGeo = document.getElementById('tab-geojson');
+      if (d.files.susceptibility_raster) {
+        dlRaster.href = d.files.susceptibility_raster;
+        dlRaster.style.display = 'inline-block';
+      } else {
+        dlRaster.style.display = 'none';
+      }
+      if (suscGeoJsonLayer) { map.removeLayer(suscGeoJsonLayer); suscGeoJsonLayer = null; }
       if (d.files.geojson_map) {
         dlMap.href = d.files.geojson_map;
         dlMap.style.display = 'inline-block';
         tabGeo.style.display = 'inline-block';
+        try {
+          const gjRes = await fetch(d.files.geojson_map);
+          const gj = await gjRes.json();
+          const colorForLevel = (lvl) => lvl === 'VERY HIGH' ? '#ef4444' : lvl === 'HIGH' ? '#f97316' : lvl === 'MODERATE' ? '#f59e0b' : '#10b981';
+          suscGeoJsonLayer = L.geoJSON(gj, {
+            style: (f) => ({
+              color: colorForLevel(f.properties.susceptibility_level),
+              weight: 2,
+              fillColor: colorForLevel(f.properties.susceptibility_level),
+              fillOpacity: 0.42
+            }),
+            onEachFeature: (f, layer) => {
+              layer.bindPopup(`<strong>${f.properties.susceptibility_level}</strong><br>Score: ${Number(f.properties.susceptibility_score).toFixed(4)}<br>Threshold: ${f.properties.decision_threshold}`);
+            }
+          }).addTo(map);
+          if (suscGeoJsonLayer.getBounds().isValid()) {
+            map.fitBounds(suscGeoJsonLayer.getBounds(), { padding: [20, 20] });
+          }
+        } catch {}
       } else {
         dlMap.style.display = 'none';
         tabGeo.style.display = 'none';

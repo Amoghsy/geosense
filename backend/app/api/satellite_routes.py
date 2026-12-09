@@ -223,6 +223,20 @@ async def get_geotiff_mask(detection_id: str):
 # Location-Based STAC Satellite Endpoints
 # ==========================================
 
+@router.get(
+    "/satellite/geocode",
+    tags=["Location-Based Satellite Imagery"],
+    summary="Geocode Location Name to Coordinates",
+    description="Resolves a location name (e.g. 'Cherrapunji, Meghalaya') into WGS84 latitude/longitude candidates."
+)
+async def geocode_location_name(
+    q: str = Query(..., min_length=2, max_length=150, description="Location name to search"),
+    limit: int = Query(5, ge=1, le=10),
+):
+    results = await stac_service.geocode_location(q, limit=limit)
+    return {"success": True, "query": q, "count": len(results), "results": results}
+
+
 @router.post(
     "/satellite/scenes/search",
     response_model=SceneSearchResponse,

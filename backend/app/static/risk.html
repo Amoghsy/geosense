@@ -137,6 +137,19 @@
           <div id="rain-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px,1fr)); gap:0.5rem; margin-top:0.5rem; font-family:var(--mono); font-size:0.76rem;"></div>
         </div>
 
+        <div class="box">
+          <strong style="color:var(--blue);">6-Factor Risk Fusion Breakdown (Rule-Derived Index):</strong>
+          <table style="margin-top:0.4rem;">
+            <thead><tr><th>Factor</th><th>Score (0-100)</th><th>Target Weight</th><th>Effective Weight</th></tr></thead>
+            <tbody id="factor-body"></tbody>
+          </table>
+        </div>
+
+        <div class="box">
+          <strong style="color:var(--blue);">Soil Moisture, Data Freshness &amp; Provider Status:</strong>
+          <div id="freshness-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px,1fr)); gap:0.5rem; margin-top:0.5rem; font-family:var(--mono); font-size:0.74rem;"></div>
+        </div>
+
         <div id="warn-box" class="warn-box" style="display:none;"></div>
 
         <div class="box">
@@ -245,6 +258,46 @@
       ];
       document.getElementById('rain-grid').innerHTML = items.map(([k, v]) =>
         `<div style="background:var(--bg-dark);padding:0.45rem;border-radius:6px;border:1px solid var(--border);"><div style="color:var(--muted);font-size:0.68rem;">${k}</div><div>${v !== null && v !== undefined ? v + ' mm' : 'N/A'}</div></div>`
+      ).join('');
+
+      const factorLabels = {
+        baseline_susceptibility: 'Baseline Susceptibility',
+        observed_rainfall: 'Observed Rainfall',
+        forecast_rainfall: 'Forecast Rainfall',
+        terrain: 'Terrain (Slope / Relief)',
+        soil_moisture: 'Soil Moisture (0-3cm)',
+        satellite_detection: 'Satellite Detection (Prithvi)'
+      };
+      const fScores = d.factor_scores || {};
+      const fConf = d.factor_weights_configured || {};
+      const fEff = d.factor_weights_effective || {};
+      document.getElementById('factor-body').innerHTML = Object.keys(factorLabels).map(k => {
+        const sc = fScores[k];
+        const cw = fConf[k];
+        const ew = fEff[k];
+        return `<tr>
+          <td>${factorLabels[k]}</td>
+          <td>${sc !== null && sc !== undefined ? Number(sc).toFixed(1) : 'N/A (Missing)'}</td>
+          <td>${cw !== undefined ? (Number(cw) * 100).toFixed(0) + '%' : '—'}</td>
+          <td>${ew !== undefined ? (Number(ew) * 100).toFixed(1) + '%' : '0.0% (Excluded)'}</td>
+        </tr>`;
+      }).join('');
+
+      const sm = d.soil_moisture_info || {};
+      const df = d.data_freshness || {};
+      const ps = df.provider_status || {};
+      const freshItems = [
+        ['Soil Moisture (0-3cm)', sm.soil_moisture_m3_m3 !== null && sm.soil_moisture_m3_m3 !== undefined ? Number(sm.soil_moisture_m3_m3).toFixed(3) + ' m³/m³' : 'N/A'],
+        ['Soil Moisture Depth', sm.depth_cm || 'N/A'],
+        ['Weather Obs Time', df.weather_observation_time ? new Date(df.weather_observation_time).toISOString().slice(0, 16) + 'Z' : 'N/A'],
+        ['Weather Stale?', df.weather_is_stale ? 'YES (Stale)' : 'Fresh'],
+        ['Open-Meteo Forecast', ps.open_meteo_forecast || 'unknown'],
+        ['Open-Meteo Archive', ps.open_meteo_archive || 'unknown'],
+        ['NASA GPM', ps.nasa_gpm || 'not_configured'],
+        ['IMD Warnings', ps.imd_warnings || 'not_configured'],
+      ];
+      document.getElementById('freshness-grid').innerHTML = freshItems.map(([k, v]) =>
+        `<div style="background:var(--bg-dark);padding:0.45rem;border-radius:6px;border:1px solid var(--border);"><div style="color:var(--muted);font-size:0.68rem;">${k}</div><div>${v}</div></div>`
       ).join('');
 
       const wBox = document.getElementById('warn-box');

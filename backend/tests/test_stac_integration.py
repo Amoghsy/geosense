@@ -214,3 +214,13 @@ def test_analyze_location_end_to_end_with_mocked_raster():
             hist = client.get("/satellite/detections?limit=5")
             assert hist.status_code == 200
             assert hist.json()["count"] >= 1
+
+
+def test_location_name_geocoding_fallback():
+    resp = client.get("/satellite/geocode?q=Cherrapunji")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["count"] >= 1
+    first = data["results"][0]
+    assert 25.0 < first["latitude"] < 26.0
+    assert 91.0 < first["longitude"] < 92.5

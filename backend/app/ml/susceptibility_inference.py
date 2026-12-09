@@ -15,6 +15,24 @@ from app.ml.susceptibility_preprocessing import PreprocessedSusceptibilityData
 PATCH_SIZE = 224
 
 
+def classify_susceptibility_level(score: float) -> str:
+    """
+    4-tier relative susceptibility classification anchored to the checkpoint's
+    documented decision threshold (0.291):
+    - < 0.15       -> LOW
+    - 0.15..0.291  -> MODERATE
+    - 0.291..0.60  -> HIGH
+    - >= 0.60      -> VERY HIGH
+    """
+    if score < 0.15:
+        return "LOW"
+    if score < DECISION_THRESHOLD:
+        return "MODERATE"
+    if score < 0.60:
+        return "HIGH"
+    return "VERY HIGH"
+
+
 @dataclass
 class SusceptibilityInferenceResult:
     raw_logit: float
@@ -22,7 +40,8 @@ class SusceptibilityInferenceResult:
     decision_threshold: float
     is_susceptible: bool
     susceptibility_class: str
-    tile_count: int
+    susceptibility_level: str = "LOW"
+    tile_count: int = 1
     tile_scores: List[Dict[str, Any]] = field(default_factory=list)
     inference_time_seconds: float = 0.0
 
@@ -78,6 +97,7 @@ def run_susceptibility_inference(
                     "raw_logit": round(logit, 6),
                     "susceptibility_score": round(score, 6),
                     "is_susceptible": score >= DECISION_THRESHOLD,
+                    "susceptibility_level": classify_susceptibility_level(score),
                 }
             )
             agg_logit = logit
@@ -119,6 +139,7 @@ def run_susceptibility_inference(
                             "raw_logit": round(logit, 6),
                             "susceptibility_score": round(score, 6),
                             "is_susceptible": score >= DECISION_THRESHOLD,
+                            "susceptibility_level": classify_susceptibility_level(score),
                         }
                     )
 
@@ -128,6 +149,7 @@ def run_susceptibility_inference(
     elapsed = time.perf_counter() - start_time
     is_susceptible = agg_score >= DECISION_THRESHOLD
     susceptibility_class = "Susceptible" if is_susceptible else "Non-Susceptible"
+    susceptibility_level = classify_susceptibility_level(agg_score)
 
     return SusceptibilityInferenceResult(
         raw_logit=round(agg_logit, 6),
@@ -135,6 +157,7 @@ def run_susceptibility_inference(
         decision_threshold=DECISION_THRESHOLD,
         is_susceptible=is_susceptible,
         susceptibility_class=susceptibility_class,
+        susceptibility_level=susceptibility_level,
         tile_count=len(tile_scores),
         tile_scores=tile_scores,
         inference_time_seconds=round(elapsed, 4),

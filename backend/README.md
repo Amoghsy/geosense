@@ -348,19 +348,29 @@ Phase 3 fuses live Open-Meteo weather, 30-day historical rainfall, Antecedent We
 
 > **Important Disclaimer:** The Phase 3 Risk Index is a provisional heuristic score requiring regional calibration for North Eastern India. It is **not** a calibrated landslide probability and **not** a guarantee or exact timing prediction of a landslide event.
 
-### Open-Meteo Integration (`weather_service.py`):
-- **Current & 7d Past + 3d Forecast:** `https://api.open-meteo.com/v1/forecast` (`precipitation, temperature_2m, relative_humidity_2m, wind_speed_10m, weather_code`).
+### Open-Meteo, Soil Moisture & External Providers (`weather_service.py`):
+- **Current, 7d Past + 3d Forecast & Topsoil Moisture:** `https://api.open-meteo.com/v1/forecast` (`precipitation, temperature_2m, relative_humidity_2m, wind_speed_10m, weather_code, soil_moisture_0_to_1cm, soil_moisture_1_to_3cm`).
 - **Historical Archive (up to 32 days):** `https://archive-api.open-meteo.com/v1/archive` (`hourly=precipitation`).
-- **Caching & Freshness:** 15-minute TTL cache (`WEATHER_CACHE_TTL_SECONDS=900`), stale observation detection (`> 3h`), and strict separation of observed vs forecast timestamps.
+- **Validation, Retries & Freshness:** Coordinate bounds validation (`[-90, 90]`, `[-180, 180]`), bounded retries on timeouts / HTTP `429` / `5xx` / malformed JSON, 15-minute TTL cache (`WEATHER_CACHE_TTL_SECONDS=900`), stale observation detection (`> 3h`), and strict separation of observed vs forecast timestamps.
+- **NASA GPM & IMD Warnings:** Configurable via `NASA_GPM_API_URL` and `IMD_WARNINGS_API_URL` in `.env`. When unconfigured, `data_freshness.provider_status` explicitly reports `"not_configured"` (no data is ever fabricated).
 
 ### Rainfall Intelligence Engine (`landslide_weather_analyzer.py`):
 - **Rolling Observed Windows:** `1h`, `3h`, `6h`, `24h`, `72h`, `7d`, `15d`, `30d` (missing hours marked incomplete, never silently zeroed).
 - **Forecast Windows:** `next_3h`, `next_6h`, `next_24h`, `next_72h`.
-- **Antecedent Wetness Index (AWI) Proxy:** `AWI(t) = P(t) + k * AWI(t-1)` (`k=0.85` configurable via `AWI_DECAY_K`). Labeled explicitly as a rainfall-based wetness proxy, **not** measured soil moisture.
+- **Antecedent Wetness Index (AWI) Proxy:** `AWI(t) = P(t) + k * AWI(t-1)` (`k=0.85` configurable via `AWI_DECAY_K`). Labeled explicitly as a rainfall-based wetness proxy alongside Open-Meteo volumetric soil moisture (`soil_moisture_0_to_1cm`, `soil_moisture_1_to_3cm` in `m³/m³`).
 
-### Dynamic Risk Fusion (`landslide_risk_engine.py`):
-- **Configurable Weights:** `observed_rainfall (0.30)`, `forecast_rainfall (0.20)`, `baseline_susceptibility (0.25)`, `terrain (0.15)`, `satellite_detection (0.10)`. Unavailable factors are excluded and remaining weights normalized to `1.0`.
+### Dynamic 6-Factor Risk Fusion (`landslide_risk_engine.py`):
+- **Target Factor Weights (Sum = 1.00):**
+  - `baseline_susceptibility`: `0.30` (`WEIGHT_SUSCEPTIBILITY`)
+  - `observed_rainfall`: `0.30` (`WEIGHT_OBSERVED_RAINFALL`)
+  - `forecast_rainfall`: `0.10` (`WEIGHT_FORECAST_RAINFALL`)
+  - `terrain`: `0.15` (`WEIGHT_TERRAIN`)
+  - `soil_moisture`: `0.05` (`WEIGHT_SOIL_MOISTURE`)
+  - `satellite_detection`: `0.10` (`WEIGHT_SATELLITE_DETECTION`)
+- **Missing-Factor Handling:** Unavailable factors are **never** treated as zero risk; they are excluded from `factor_weights_effective`, remaining weights are normalized to `1.0`, and `missing_factors` + `data_completeness` are reported explicitly.
+- **Soil Moisture Normalization:** Volumetric topsoil moisture (`0.05..0.45 m³/m³`) is linearly scaled to `0–100` (`soil_moisture_info`).
 - **Provisional Categories:** `0–24 LOW`, `25–49 MODERATE`, `50–74 HIGH`, `75–100 CRITICAL`, or `INSUFFICIENT_DATA` if weather inputs fail.
+- **Back-Testing & Limitations:** Automated unit tests include a reproducible benchmark over curated Meghalaya monsoon vs dry rainfall episodes (100% hit rate / 0% false-alarm rate on synthetic extremes), but official GSI/NDMA ground-truth landslide inventory calibration is still pending.
 
 ### Phase 3 Endpoints & Testing UI:
 - **Temporary Risk Dashboard:** `http://localhost:8000/risk-ui`

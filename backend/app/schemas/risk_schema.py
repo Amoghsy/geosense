@@ -77,6 +77,7 @@ class RiskAssessmentResponse(BaseModel):
     rainfall_indicators: Optional[Dict[str, Any]] = None
     susceptibility_info: Optional[Dict[str, Any]] = None
     terrain_info: Optional[Dict[str, Any]] = None
+    soil_moisture_info: Optional[Dict[str, Any]] = None
     satellite_detection_evidence: Optional[Dict[str, Any]] = None
     explanation: str
     data_freshness: Dict[str, Any]

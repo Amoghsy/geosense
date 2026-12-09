@@ -8,11 +8,14 @@ from app.services.susceptibility_service import susceptibility_service
 from app.db.database import save_risk_assessment
 
 # Configurable factor weights (normalized dynamically across available factors)
+# Target 6-factor weights: Susceptibility=0.30, Observed Rainfall=0.30, Forecast=0.10,
+# Terrain=0.15, Soil Moisture=0.05, Satellite Detection=0.10 (sum = 1.00)
 DEFAULT_FACTOR_WEIGHTS: Dict[str, float] = {
     "observed_rainfall": float(os.getenv("WEIGHT_OBSERVED_RAINFALL", "0.30")),
-    "forecast_rainfall": float(os.getenv("WEIGHT_FORECAST_RAINFALL", "0.20")),
-    "baseline_susceptibility": float(os.getenv("WEIGHT_SUSCEPTIBILITY", "0.25")),
+    "forecast_rainfall": float(os.getenv("WEIGHT_FORECAST_RAINFALL", "0.10")),
+    "baseline_susceptibility": float(os.getenv("WEIGHT_SUSCEPTIBILITY", "0.30")),
     "terrain": float(os.getenv("WEIGHT_TERRAIN", "0.15")),
+    "soil_moisture": float(os.getenv("WEIGHT_SOIL_MOISTURE", "0.05")),
     "satellite_detection": float(os.getenv("WEIGHT_SATELLITE_DETECTION", "0.10")),
 }
 
@@ -48,6 +51,18 @@ def _compute_terrain_score(
     if elevation_m is not None:
         parts.append(min(100.0, (max(0.0, elevation_m) / 2500.0) * 100.0))
     return round(sum(parts) / len(parts), 2)
+
+
+def _compute_soil_moisture_score(soil_moisture_m3_m3: Optional[float]) -> Optional[float]:
+    """
+    Normalize volumetric soil moisture (m^3/m^3) to a 0-100 index.
+    Mineral soil wilting/dry (~0.05) -> 0, near saturation (~0.45) -> 100.
+    Returns None if unavailable (never treats missing as 0.0).
+    """
+    if soil_moisture_m3_m3 is None:
+        return None
+    norm = ((float(soil_moisture_m3_m3) - 0.05) / 0.40) * 100.0
+    return round(min(100.0, max(0.0, norm)), 2)
 
 
 def _extract_phase1_evidence(phase1_result_id: Optional[str]) -> Dict[str, Any]:
@@ -127,6 +142,7 @@ def _build_explanation(
     rainfall_analysis: Optional[Dict[str, Any]],
     susceptibility_info: Dict[str, Any],
     terrain_info: Dict[str, Any],
+    soil_moisture_info: Dict[str, Any],
     satellite_info: Dict[str, Any],
     missing_factors: List[str],
     completeness_score: float,
@@ -158,6 +174,11 @@ def _build_explanation(
     if terrain_info.get("available"):
         reasons.append(
             f"terrain slope is {terrain_info.get('slope_deg', 'N/A')} deg / elevation {terrain_info.get('elevation_m', 'N/A')} m"
+        )
+
+    if soil_moisture_info.get("available"):
+        reasons.append(
+            f"volumetric soil moisture is {soil_moisture_info.get('soil_moisture_m3_m3')} m3/m3"
         )
 
     if satellite_info.get("available"):
@@ -209,12 +230,35 @@ def compute_dynamic_risk(
     phase2_info = _extract_phase2_susceptibility(phase2_analysis_id)
     terrain_score = _compute_terrain_score(elevation_m, slope_deg)
 
+    bundle_sm = weather_bundle.get("soil_moisture") or {}
+    eff_sm = soil_moisture_m3_m3 if soil_moisture_m3_m3 is not None else bundle_sm.get("soil_moisture_m3_m3")
+    sm_source = (
+        "User/Sensor Soil Moisture Input"
+        if soil_moisture_m3_m3 is not None
+        else bundle_sm.get("source")
+    )
+    sm_time = (
+        datetime.now(timezone.utc).isoformat()
+        if soil_moisture_m3_m3 is not None
+        else bundle_sm.get("observation_time")
+    )
+    soil_moisture_score = _compute_soil_moisture_score(eff_sm)
+
+    soil_moisture_info = {
+        "available": soil_moisture_score is not None,
+        "soil_moisture_m3_m3": eff_sm,
+        "soil_moisture_score": soil_moisture_score,
+        "depth_cm": bundle_sm.get("depth_cm") if soil_moisture_m3_m3 is None else "User-supplied",
+        "source": sm_source,
+        "observation_time": sm_time,
+    }
+
     terrain_info = {
         "available": terrain_score is not None,
         "elevation_m": elevation_m,
         "slope_deg": slope_deg,
         "terrain_score": terrain_score,
-        "soil_moisture_m3_m3": soil_moisture_m3_m3,
+        "soil_moisture_m3_m3": eff_sm,
     }
 
     raw_scores: Dict[str, Optional[float]] = {
@@ -222,6 +266,7 @@ def compute_dynamic_risk(
         "forecast_rainfall": fc_rain_score,
         "baseline_susceptibility": phase2_info.get("factor_score_100") if phase2_info.get("available") else None,
         "terrain": terrain_score,
+        "soil_moisture": soil_moisture_score,
         "satellite_detection": phase1_info.get("evidence_score") if phase1_info.get("available") else None,
     }
 
@@ -259,6 +304,7 @@ def compute_dynamic_risk(
         rainfall_analysis=rainfall_analysis,
         susceptibility_info=phase2_info,
         terrain_info=terrain_info,
+        soil_moisture_info=soil_moisture_info,
         satellite_info=phase1_info,
         missing_factors=missing_factors,
         completeness_score=completeness_score,
@@ -274,14 +320,18 @@ def compute_dynamic_risk(
         data_sources.append(f"Phase 1 Prithvi ({phase1_info['model']})")
     if terrain_info["available"]:
         data_sources.append("User/GIS Terrain Elevation & Slope")
+    if soil_moisture_info["available"] and sm_source and sm_source not in data_sources:
+        data_sources.append(sm_source)
 
     data_freshness = {
         "weather_observation_time": weather_bundle.get("current", {}).get("observation_time"),
         "weather_is_stale": weather_bundle.get("current", {}).get("is_stale", True),
         "weather_cached": weather_bundle.get("cached", False),
         "rainfall_completeness": rainfall_analysis.get("data_completeness"),
+        "soil_moisture_observation_time": sm_time,
         "phase1_age_days": phase1_info.get("age_days") if phase1_info.get("available") else None,
         "phase2_created_at": phase2_info.get("created_at") if phase2_info.get("available") else None,
+        "provider_status": weather_bundle.get("provider_status", {}),
     }
 
     payload = {
@@ -302,6 +352,7 @@ def compute_dynamic_risk(
         "rainfall_indicators": rainfall_analysis,
         "susceptibility_info": phase2_info,
         "terrain_info": terrain_info,
+        "soil_moisture_info": soil_moisture_info,
         "satellite_detection_evidence": phase1_info,
         "explanation": explanation,
         "data_freshness": data_freshness,

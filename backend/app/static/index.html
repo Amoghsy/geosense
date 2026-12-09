@@ -639,18 +639,24 @@
       <!-- Location-Based STAC Controls -->
       <div id="location-controls" style="display:flex; flex-direction:column; gap:0.85rem;">
         <div style="font-size:0.75rem; color:var(--text-muted);">
-          Click anywhere on the map or enter coordinates to retrieve real Sentinel-2 L2A imagery from Microsoft Planetary Computer.
+          Enter a location name or click on the map to retrieve real Sentinel-2 L2A imagery from Microsoft Planetary Computer.
+        </div>
+
+        <div class="field-group">
+          <label for="input-location-name">Location Name</label>
+          <div style="display:flex; gap:0.5rem;">
+            <input id="input-location-name" type="text" placeholder="e.g. Cherrapunji, Meghalaya" value="Cherrapunji, Meghalaya" style="font-family:var(--font-sans);" />
+            <button id="geocode-btn" class="btn btn-secondary" type="button" style="width:auto; padding:0.45rem 0.85rem; white-space:nowrap;">Find</button>
+          </div>
+          <div id="geocode-results" style="display:none; flex-direction:column; gap:0.35rem; margin-top:0.35rem;"></div>
+          <div id="selected-coords-display" style="font-size:0.72rem; color:var(--accent-blue); font-family:var(--font-mono); margin-top:0.2rem;">
+            Selected: 25.2702° N, 91.7323° E
+          </div>
+          <input id="input-lat" type="hidden" value="25.2702" />
+          <input id="input-lon" type="hidden" value="91.7323" />
         </div>
 
         <div class="form-grid">
-          <div class="field-group">
-            <label for="input-lat">Latitude</label>
-            <input id="input-lat" type="number" step="0.0001" value="25.2702" />
-          </div>
-          <div class="field-group">
-            <label for="input-lon">Longitude</label>
-            <input id="input-lon" type="number" step="0.0001" value="91.7323" />
-          </div>
           <div class="field-group">
             <label for="input-radius">AOI Radius (km)</label>
             <input id="input-radius" type="number" step="0.5" min="0.5" max="10" value="2.0" />
@@ -862,6 +868,10 @@
     });
 
     // Leaflet Map Initialization
+    const inputLocationName = document.getElementById('input-location-name');
+    const geocodeBtn = document.getElementById('geocode-btn');
+    const geocodeResultsEl = document.getElementById('geocode-results');
+    const selectedCoordsDisplay = document.getElementById('selected-coords-display');
     const inputLat = document.getElementById('input-lat');
     const inputLon = document.getElementById('input-lon');
     const inputRadius = document.getElementById('input-radius');
@@ -879,14 +889,16 @@
     let aoiMarker = L.marker([25.2702, 91.7323]).addTo(map);
     let aoiRect = null;
     let detectionOverlayLayer = null;
+    let lastGeocodedName = 'Cherrapunji, Meghalaya';
 
-    function updateAoiMapPreview() {
+    function updateAoiMapPreview(panToLocation = false) {
       const lat = parseFloat(inputLat.value);
       const lon = parseFloat(inputLon.value);
       const radiusKm = parseFloat(inputRadius.value) || 2.0;
       if (Number.isNaN(lat) || Number.isNaN(lon)) return;
 
       mapCoordsPill.textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+      selectedCoordsDisplay.textContent = `Selected: ${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`;
       aoiMarker.setLatLng([lat, lon]);
 
       const dLat = radiusKm / 111.32;
@@ -894,17 +906,95 @@
       const bounds = [[lat - dLat, lon - dLon], [lat + dLat, lon + dLon]];
       if (aoiRect) map.removeLayer(aoiRect);
       aoiRect = L.rectangle(bounds, { color: '#38bdf8', weight: 2, fillOpacity: 0.08 }).addTo(map);
+      if (panToLocation) {
+        map.setView([lat, lon], 12);
+      }
     }
 
+    async function geocodeAndSelect(autoPickFirst = false) {
+      const q = inputLocationName.value.trim();
+      if (!q || q.length < 2) {
+        showAlert('Please enter at least 2 characters for a location name.');
+        return false;
+      }
+      hideAlert();
+      geocodeBtn.disabled = true;
+      geocodeBtn.textContent = '...';
+      try {
+        const res = await fetch(`/satellite/geocode?q=${encodeURIComponent(q)}&limit=5`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Location lookup failed.');
+
+        const items = data.results || [];
+        if (items.length === 0) {
+          geocodeResultsEl.style.display = 'none';
+          showAlert(`No location found for "${q}". Try another place name or click the map.`);
+          return false;
+        }
+
+        if (autoPickFirst || items.length === 1) {
+          const best = items[0];
+          inputLat.value = best.latitude.toFixed(4);
+          inputLon.value = best.longitude.toFixed(4);
+          lastGeocodedName = q;
+          geocodeResultsEl.style.display = 'none';
+          selectedSceneId = null;
+          document.getElementById('scenes-container').style.display = 'none';
+          updateAoiMapPreview(true);
+          return true;
+        }
+
+        geocodeResultsEl.innerHTML = '';
+        geocodeResultsEl.style.display = 'flex';
+        items.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'scene-card';
+          btn.style.textAlign = 'left';
+          btn.style.color = 'var(--text-main)';
+          btn.innerHTML = `<div style="font-weight:600; font-size:0.76rem;">${item.display_name}</div><div class="scene-meta">${item.latitude.toFixed(4)}, ${item.longitude.toFixed(4)}</div>`;
+          btn.addEventListener('click', () => {
+            inputLat.value = item.latitude.toFixed(4);
+            inputLon.value = item.longitude.toFixed(4);
+            inputLocationName.value = item.display_name.split(',')[0];
+            lastGeocodedName = inputLocationName.value;
+            geocodeResultsEl.style.display = 'none';
+            selectedSceneId = null;
+            document.getElementById('scenes-container').style.display = 'none';
+            updateAoiMapPreview(true);
+          });
+          geocodeResultsEl.appendChild(btn);
+        });
+        return true;
+      } catch (err) {
+        showAlert(err.message || 'Location search failed.');
+        return false;
+      } finally {
+        geocodeBtn.disabled = false;
+        geocodeBtn.textContent = 'Find';
+      }
+    }
+
+    geocodeBtn.addEventListener('click', () => geocodeAndSelect(false));
+    inputLocationName.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        geocodeAndSelect(false);
+      }
+    });
+
     updateAoiMapPreview();
-    [inputLat, inputLon, inputRadius].forEach(el => el.addEventListener('change', updateAoiMapPreview));
+    inputRadius.addEventListener('change', () => updateAoiMapPreview(false));
 
     map.on('click', (e) => {
       inputLat.value = e.latlng.lat.toFixed(4);
       inputLon.value = e.latlng.lng.toFixed(4);
+      inputLocationName.value = `${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`;
+      lastGeocodedName = inputLocationName.value;
+      geocodeResultsEl.style.display = 'none';
       selectedSceneId = null;
       document.getElementById('scenes-container').style.display = 'none';
-      updateAoiMapPreview();
+      updateAoiMapPreview(false);
     });
 
     // Scene Search
@@ -917,6 +1007,11 @@
 
     searchScenesBtn.addEventListener('click', async () => {
       hideAlert();
+      const typedName = inputLocationName.value.trim();
+      if (typedName && typedName !== lastGeocodedName && !/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(typedName)) {
+        const ok = await geocodeAndSelect(true);
+        if (!ok) return;
+      }
       searchScenesBtn.disabled = true;
       searchSpinner.style.display = 'block';
       searchBtnText.textContent = 'Searching STAC Catalog...';

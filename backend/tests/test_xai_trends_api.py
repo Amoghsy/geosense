@@ -47,7 +47,7 @@ def test_real_assessment_explanation_and_contributions():
     assert exp["assessment_id"] == aid
     assert exp["is_calibrated_probability"] is False
     assert a_data["risk_category"] in exp["explanation"]
-    assert len(exp["factor_contributions"]) == 5
+    assert len(exp["factor_contributions"]) == 6
 
     # Verify exact contribution math and missing factor handling
     total_pts = 0.0
@@ -65,7 +65,7 @@ def test_real_assessment_explanation_and_contributions():
     # 2. Contributing factors endpoint
     cf_resp = client.get(f"/risk/{aid}/contributing-factors")
     assert cf_resp.status_code == 200
-    assert len(cf_resp.json()["factors"]) == 5
+    assert len(cf_resp.json()["factors"]) == 6
 
     # 3. GIS location -> assessment -> explanation integration
     gis_loc = client.get("/gis/location", params={"latitude": 25.5788, "longitude": 91.8933})
