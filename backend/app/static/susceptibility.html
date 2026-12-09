@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GeoSense Phase 2 — Multimodal Landslide Susceptibility</title>
+  <title>GeoSense — Multimodal Landslide Susceptibility</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -81,17 +81,17 @@
     <div class="brand">
       <div class="logo">G2</div>
       <div>
-        <div style="font-weight:700; font-size:1.15rem;">GeoSense — Phase 2</div>
+        <div style="font-weight:700; font-size:1.15rem;">GeoSense</div>
         <div style="font-size:0.75rem; color:var(--muted);">Multimodal Landslide Susceptibility (Temporary Testing UI)</div>
       </div>
     </div>
     <nav>
-      <a href="/">Phase 1: Satellite Detection</a>
-      <a href="/susceptibility-ui" class="active">Phase 2: Susceptibility</a>
-      <a href="/risk-ui">Phase 3: Dynamic Risk</a>
-      <a href="/gis-ui">Phase 4: GIS Map</a>
-      <a href="/xai-ui">Phase 5: XAI & Trends</a>
-      <a href="/agent-ui">Phase 6: AI Agent</a>
+      <a href="/">Satellite Detection</a>
+      <a href="/susceptibility-ui" class="active">Susceptibility</a>
+      <a href="/risk-ui">Dynamic Risk</a>
+      <a href="/gis-ui">GIS Map</a>
+      <a href="/xai-ui">XAI & Trends</a>
+      <a href="/agent-ui">AI Agent</a>
       <a href="/docs" target="_blank">Swagger API</a>
     </nav>
     <div class="badge">
@@ -101,7 +101,7 @@
   </header>
 
   <div class="banner">
-    <strong>Phase 2 Scope & Coverage Notice:</strong> Runs <code>vinukatashidu/landslide-detection-multimodal</code> (ResNet50 + TerrainCNN) on 6-channel [B4, B3, B2, B8, DEM, Slope] inputs. Experimental academic weights — not locally calibrated for North Eastern India or live rainfall (Phase 3).
+    <strong>Scope & Coverage Notice:</strong> Runs <code>vinukatashidu/landslide-detection-multimodal</code> (ResNet50 + TerrainCNN) on 6-channel [B4, B3, B2, B8, DEM, Slope] inputs. Experimental academic weights — not locally calibrated for North Eastern India or live rainfall.
   </div>
 
   <main>
@@ -136,7 +136,7 @@
         </div>
 
         <div>
-          <label for="scene-id-opt">Sentinel-2 Scene ID (Optional, from Phase 1)</label>
+          <label for="scene-id-opt">Sentinel-2 Scene ID (Optional)</label>
           <input type="text" id="scene-id-opt" placeholder="Auto-select clearest scene if blank">
         </div>
 
@@ -418,7 +418,7 @@
         }
       } catch {
         dot.className = 'dot error';
-        statusText.textContent = 'Phase 2 Offline';
+        statusText.textContent = 'Offline';
       }
     }
     checkStatus();

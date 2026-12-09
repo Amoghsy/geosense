@@ -314,3 +314,96 @@ def test_hotspot_exposure_intersection_vs_proximity_and_response_priority(monkey
     assert pd["is_calibrated_probability"] is False
     assert pd["priority_level"] in {"LOW", "MODERATE", "HIGH", "CRITICAL"}
     assert any("human approval" in s.lower() for s in pd["suggested_next_steps"])
+
+
+def test_cross_client_shelter_creation_persistence_and_citizen_discovery():
+    import uuid
+    from app.services.auth_service import ADMIN_PROVISION_SECRET
+
+    suf = uuid.uuid4().hex[:6]
+    auth = client.post(
+        "/auth/register",
+        json={
+            "email": f"admin_{suf}@geosense.in",
+            "password": "Password123!",
+            "full_name": "Desktop Admin",
+            "role": "AUTHORITY",
+            "provision_secret": ADMIN_PROVISION_SECRET,
+        },
+    ).json()
+    auth_hdr = {"Authorization": f"Bearer {auth['access_token']}"}
+
+    cit = client.post(
+        "/auth/register",
+        json={
+            "email": f"cit_{suf}@geosense.in",
+            "password": "Password123!",
+            "full_name": "Mobile Citizen",
+            "role": "CITIZEN",
+        },
+    ).json()
+    cit_hdr = {"Authorization": f"Bearer {cit['access_token']}"}
+
+    # 1. Citizen JWT cannot escalate to role=authority -> 403
+    esc = client.post(
+        "/resources?role=authority",
+        headers=cit_hdr,
+        json={"resource_name": "Escalated Shelter", "resource_type": "SHELTER", "latitude": 25.57, "longitude": 91.89},
+    )
+    assert esc.status_code == 403
+
+    # 2. Occupancy > capacity rejected -> 400
+    bad_cap = client.post(
+        "/resources?role=authority",
+        headers=auth_hdr,
+        json={
+            "resource_name": "Overfilled Shelter",
+            "resource_type": "SHELTER",
+            "latitude": 25.57,
+            "longitude": 91.89,
+            "capacity": 20,
+            "current_occupancy": 30,
+        },
+    )
+    assert bad_cap.status_code == 400
+
+    # 3. Admin creates shelter, verifies it, confirms persistence + citizen discovery
+    cr = client.post(
+        "/resources?role=authority",
+        headers=auth_hdr,
+        json={
+            "resource_name": f"Desktop Acceptance Shelter {suf}",
+            "resource_type": "SHELTER",
+            "state": "Meghalaya",
+            "district": "East Khasi Hills",
+            "latitude": 25.5788,
+            "longitude": 91.8933,
+            "capacity": 100,
+            "current_occupancy": 15,
+            "is_public_contact": True,
+            "contact_number": "+91-364-000000",
+        },
+    )
+    assert cr.status_code == 201
+    rid = cr.json()["resource_id"]
+
+    ver = client.post(
+        f"/resources/{rid}/verify?role=authority",
+        headers=auth_hdr,
+        json={"verification_status": "VERIFIED", "operational_status": "OPERATIONAL", "availability_status": "AVAILABLE"},
+    )
+    assert ver.status_code == 200
+
+    # Shared DB & GIS check (used by backend HTML resources.html & gis.html)
+    assert client.get(f"/resources/{rid}?role=authority", headers=auth_hdr).status_code == 200
+    # Citizen mobile discovery endpoint
+    near = client.get(
+        "/citizen/resources/near",
+        headers=cit_hdr,
+        params={"latitude": 25.5788, "longitude": 91.8933, "radius_km": 10, "resource_type": "SHELTER"},
+    )
+    assert near.status_code == 200
+    assert any(r["resource_id"] == rid for r in near.json()["resources"])
+
+    # Clean up test record
+    assert client.delete(f"/resources/{rid}?role=authority", headers=auth_hdr).status_code == 200

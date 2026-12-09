@@ -1,0 +1,206 @@
+/* GeoSense Command Center — Centralized Dark Navy & Cyan Design Tokens */
+
+.root {
+    -fx-background-color: #0B1427;
+    -fx-font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+    -fx-text-fill: #F3F7FC;
+}
+
+.sidebar {
+    -fx-background-color: #101B30;
+    -fx-border-color: transparent #304158 transparent transparent;
+    -fx-border-width: 0 1 0 0;
+}
+
+.top-banner {
+    -fx-background-color: #101B30;
+    -fx-border-color: transparent transparent #304158 transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.workspace-scroll {
+    -fx-background: #0B1427;
+    -fx-background-color: #0B1427;
+}
+
+.workspace-scroll > .viewport {
+    -fx-background-color: #0B1427;
+}
+
+.card {
+    -fx-background-color: #1D2A3E;
+    -fx-background-radius: 12;
+    -fx-border-color: #304158;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-padding: 16;
+}
+
+.card-secondary {
+    -fx-background-color: #172438;
+    -fx-background-radius: 10;
+    -fx-border-color: #304158;
+    -fx-border-radius: 10;
+    -fx-border-width: 1;
+    -fx-padding: 12;
+}
+
+.nav-btn {
+    -fx-background-color: transparent;
+    -fx-text-fill: #9BAFC7;
+    -fx-background-radius: 8;
+    -fx-padding: 8 12;
+    -fx-font-size: 12.5px;
+    -fx-cursor: hand;
+}
+
+.nav-btn:hover {
+    -fx-background-color: #172438;
+    -fx-text-fill: #F3F7FC;
+}
+
+.nav-btn-active {
+    -fx-background-color: rgba(50, 185, 238, 0.16);
+    -fx-text-fill: #32B9EE;
+    -fx-font-weight: bold;
+    -fx-border-color: #32B9EE;
+    -fx-border-width: 0 0 0 3;
+    -fx-background-radius: 8;
+    -fx-padding: 8 12;
+    -fx-font-size: 12.5px;
+    -fx-cursor: hand;
+}
+
+.btn-primary {
+    -fx-background-color: #32B9EE;
+    -fx-text-fill: #0B1427;
+    -fx-font-weight: bold;
+    -fx-background-radius: 8;
+    -fx-padding: 8 14;
+    -fx-cursor: hand;
+}
+
+.btn-primary:hover {
+    -fx-background-color: #168FD0;
+    -fx-text-fill: #F3F7FC;
+}
+
+.btn-secondary {
+    -fx-background-color: #172438;
+    -fx-text-fill: #F3F7FC;
+    -fx-border-color: #304158;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 7 12;
+    -fx-cursor: hand;
+}
+
+.btn-secondary:hover {
+    -fx-border-color: #32B9EE;
+}
+
+.btn-danger {
+    -fx-background-color: rgba(239, 68, 68, 0.18);
+    -fx-text-fill: #FCA5A5;
+    -fx-border-color: rgba(239, 68, 68, 0.45);
+    -fx-border-radius: 8;
+    -fx-font-weight: bold;
+    -fx-background-radius: 8;
+    -fx-padding: 7 12;
+    -fx-cursor: hand;
+}
+
+.label {
+    -fx-text-fill: #F3F7FC;
+}
+
+.text-muted {
+    -fx-text-fill: #9BAFC7;
+}
+
+.text-field, .password-field, .text-area {
+    -fx-background-color: #0B1427;
+    -fx-text-fill: #F3F7FC;
+    -fx-prompt-text-fill: #64748B;
+    -fx-border-color: #304158;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 7 10;
+}
+
+.text-area .content {
+    -fx-background-color: #0B1427;
+}
+
+.combo-box {
+    -fx-background-color: #0B1427;
+    -fx-border-color: #304158;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+}
+
+.combo-box .list-cell {
+    -fx-text-fill: #F3F7FC;
+    -fx-background-color: #0B1427;
+}
+
+.table-view {
+    -fx-background-color: #172438;
+    -fx-border-color: #304158;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+}
+
+.table-view .column-header-background {
+    -fx-background-color: #101B30;
+}
+
+.table-view .column-header, .table-view .filler {
+    -fx-background-color: #101B30;
+    -fx-border-color: transparent transparent #304158 transparent;
+}
+
+.table-view .column-header .label {
+    -fx-text-fill: #9BAFC7;
+    -fx-font-weight: bold;
+    -fx-font-size: 11.5px;
+}
+
+.table-row-cell {
+    -fx-background-color: #172438;
+    -fx-text-fill: #F3F7FC;
+    -fx-border-color: transparent transparent #22324A transparent;
+}
+
+.table-row-cell:odd {
+    -fx-background-color: #1A283E;
+}
+
+.table-row-cell:selected {
+    -fx-background-color: rgba(50, 185, 238, 0.22);
+}
+
+.table-cell {
+    -fx-text-fill: #F3F7FC;
+}
+
+.dialog-pane {
+    -fx-background-color: #1D2A3E;
+}
+
+.dialog-pane .header-panel {
+    -fx-background-color: #101B30;
+}
+
+.chart {
+    -fx-background-color: transparent;
+}
+
+.chart-plot-background {
+    -fx-background-color: #0B1427;
+}
+
+.axis-label, .axis {
+    -fx-tick-label-fill: #9BAFC7;
+    -fx-text-fill: #9BAFC7;
+}

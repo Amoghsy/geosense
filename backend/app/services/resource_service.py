@@ -117,6 +117,10 @@ class ResourceService:
         if actor_role == "citizen":
             raise PermissionError("Citizens cannot register emergency facilities directly.")
         validate_coordinates(data["latitude"], data["longitude"])
+        cap_v = data.get("capacity")
+        occ_v = data.get("current_occupancy")
+        if cap_v is not None and occ_v is not None and occ_v > cap_v:
+            raise ValueError(f"current_occupancy ({occ_v}) cannot exceed capacity ({cap_v}).")
         ensure_phase7_resource_schema()
 
         rid = f"res_{uuid.uuid4().hex[:12]}"
@@ -250,6 +254,10 @@ class ResourceService:
 
         if "latitude" in updates and "longitude" in updates and updates["latitude"] is not None and updates["longitude"] is not None:
             validate_coordinates(updates["latitude"], updates["longitude"])
+        eff_cap = updates.get("capacity") if updates.get("capacity") is not None else prev.get("capacity")
+        eff_occ = updates.get("current_occupancy") if updates.get("current_occupancy") is not None else prev.get("current_occupancy")
+        if eff_cap is not None and eff_occ is not None and eff_occ > eff_cap:
+            raise ValueError(f"current_occupancy ({eff_occ}) cannot exceed capacity ({eff_cap}).")
 
         allowed_cols = {
             "resource_name", "resource_type", "description", "address",
@@ -363,6 +371,10 @@ class ResourceService:
         prev = self.get_resource(resource_id, role=actor_role)
         if not prev:
             return None
+        eff_cap = capacity if capacity is not None else prev.get("capacity")
+        eff_occ = current_occupancy if current_occupancy is not None else prev.get("current_occupancy")
+        if eff_cap is not None and eff_occ is not None and eff_occ > eff_cap:
+            raise ValueError(f"current_occupancy ({eff_occ}) cannot exceed capacity ({eff_cap}).")
 
         now_iso = datetime.now(timezone.utc).isoformat()
         conn = get_db_connection()

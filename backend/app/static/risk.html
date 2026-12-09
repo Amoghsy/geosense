@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GeoSense Phase 3 — Dynamic Landslide Risk & Early Warning</title>
+  <title>GeoSense — Dynamic Landslide Risk & Early Warning</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -49,23 +49,23 @@
     <div class="brand">
       <div class="logo">G3</div>
       <div>
-        <div style="font-weight:700; font-size:1.15rem;">GeoSense — Phase 3</div>
+        <div style="font-weight:700; font-size:1.15rem;">GeoSense</div>
         <div style="font-size:0.75rem; color:var(--muted);">Weather-Integrated Dynamic Risk Assessment (Temporary UI)</div>
       </div>
     </div>
     <nav>
-      <a href="/">Phase 1: Detection</a>
-      <a href="/susceptibility-ui">Phase 2: Susceptibility</a>
-      <a href="/risk-ui" class="active">Phase 3: Dynamic Risk</a>
-      <a href="/gis-ui">Phase 4: GIS Map</a>
-      <a href="/xai-ui">Phase 5: XAI & Trends</a>
-      <a href="/agent-ui">Phase 6: AI Agent</a>
+      <a href="/">Satellite Detection</a>
+      <a href="/susceptibility-ui">Susceptibility</a>
+      <a href="/risk-ui" class="active">Dynamic Risk</a>
+      <a href="/gis-ui">GIS Map</a>
+      <a href="/xai-ui">XAI & Trends</a>
+      <a href="/agent-ui">AI Agent</a>
       <a href="/docs" target="_blank">Swagger API</a>
     </nav>
   </header>
 
   <div class="banner">
-    <strong>Provisional Heuristic Risk Index (0–100):</strong> Combines live Open-Meteo rainfall + 30-day archive + AWI proxy + forecast + optional Phase 1/2/Terrain inputs. Not a calibrated landslide probability.
+    <strong>Provisional Heuristic Risk Index (0–100):</strong> Combines live Open-Meteo rainfall + 30-day archive + AWI proxy + forecast + optional /Terrain inputs. Not a calibrated landslide probability.
   </div>
 
   <main>
@@ -99,8 +99,8 @@
       </div>
 
       <div class="row2">
-        <div><label>Phase 1 Detection ID (opt)</label><input type="text" id="p1-id" placeholder="e.g. a1b2c3d4e5f6"></div>
-        <div><label>Phase 2 Analysis ID (opt)</label><input type="text" id="p2-id" placeholder="e.g. f6e5d4c3b2a1"></div>
+        <div><label>Detection ID (opt)</label><input type="text" id="p1-id" placeholder="e.g. a1b2c3d4e5f6"></div>
+        <div><label>Analysis ID (opt)</label><input type="text" id="p2-id" placeholder="e.g. f6e5d4c3b2a1"></div>
       </div>
 
       <button id="run-btn" class="btn">Assess Dynamic Landslide Risk</button>

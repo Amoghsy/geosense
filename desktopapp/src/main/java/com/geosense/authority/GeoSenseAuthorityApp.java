@@ -5,6 +5,7 @@ import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.collections.transformation.FilteredList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -30,18 +31,19 @@ import java.util.*;
 /**
  * GeoSense — Authority Command Center (JavaFX Desktop Application).
  * Implements the 9-screen Emerald Forest & Mint-White UI/UX from GeoSense Desktop UIUX.pdf,
- * connected to the GeoSense FastAPI Backend (Phases 1-9).
+ * connected to the GeoSense FastAPI Backend.
  */
 public class GeoSenseAuthorityApp extends Application {
 
-    private static final String EMERALD_DARK = "#053324";
-    private static final String EMERALD_MID = "#0A4F38";
-    private static final String EMERALD_ACTIVE = "#0D8A5E";
-    private static final String BG_CANVAS = "#F4F7F5";
-    private static final String CARD_STYLE = "-fx-background-color: #FFFFFF; -fx-background-radius: 12; -fx-border-color: #E2E8F0; -fx-border-radius: 12; -fx-padding: 16;";
-    private static final String BTN_PRIMARY = "-fx-background-color: #0D8A5E; -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 8 14; cursor: hand;";
-    private static final String BTN_SECONDARY = "-fx-background-color: #FFFFFF; -fx-text-fill: #0F172A; -fx-border-color: #CBD5E1; -fx-border-radius: 8; -fx-background-radius: 8; -fx-padding: 7 12; cursor: hand;";
-    private static final String BTN_DANGER = "-fx-background-color: #FEE2E2; -fx-text-fill: #DC2626; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 8 14; cursor: hand;";
+    private static final String NAVY_BG = "#0B1427";
+    private static final String NAVY_SIDEBAR = "#101B30";
+    private static final String NAVY_CARD = "#1D2A3E";
+    private static final String CYAN_PRIMARY = "#32B9EE";
+    private static final String CARD_STYLE = "-fx-background-color: #1D2A3E; -fx-background-radius: 12; -fx-border-color: #304158; -fx-border-radius: 12; -fx-padding: 16;";
+    private static final String BTN_PRIMARY = "-fx-background-color: #32B9EE; -fx-text-fill: #0B1427; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 8 14; -fx-cursor: hand;";
+    private static final String BTN_SECONDARY = "-fx-background-color: #172438; -fx-text-fill: #F3F7FC; -fx-border-color: #304158; -fx-border-radius: 8; -fx-background-radius: 8; -fx-padding: 7 12; -fx-cursor: hand;";
+    private static final String BTN_DANGER = "-fx-background-color: rgba(239,68,68,0.18); -fx-text-fill: #FCA5A5; -fx-border-color: rgba(239,68,68,0.45); -fx-border-radius: 8; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 8 14; -fx-cursor: hand;";
+    private Label livePill = new Label("● CONNECTING");
 
     private final ApiClient api = new ApiClient(resolveBackendUrl());
 
@@ -94,11 +96,11 @@ public class GeoSenseAuthorityApp extends Application {
     private Label kpiShelters = new Label("0");
     private Label gaugeScoreLabel = new Label("--");
     private Arc gaugeArc = new Arc(46, 46, 38, 38, 90, 0);
-    private Label xaiWhyLabel = new Label("Connect and run prediction to view live Phase 5 XAI explanation.");
+    private Label xaiWhyLabel = new Label("Connect and run prediction to view live XAI explanation.");
     private Label rain24Label = new Label("-- mm");
     private Label slopeLabel = new Label("--");
-    private Canvas dashMapCanvas = new Canvas(480, 260);
-    private Canvas monitorMapCanvas = new Canvas(520, 260);
+    private Canvas dashMapCanvas = new Canvas(600, 260);
+    private Canvas monitorMapCanvas = new Canvas(640, 280);
     private List<String> lastHotspots = new ArrayList<>();
     private final Map<String, Image> osmTileCache = new java.util.concurrent.ConcurrentHashMap<>();
     private final Set<String> osmLoadingTiles = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -121,13 +123,20 @@ public class GeoSenseAuthorityApp extends Application {
     private LineChart<String, Number> riskTrendChart;
     private BarChart<String, Number> stateBarChart;
 
+    private String resolveStylesheetUrl() {
+        var res = GeoSenseAuthorityApp.class.getResource("/styles/geosense-dark.css");
+        if (res != null) return res.toExternalForm();
+        java.io.File f = new java.io.File("src/main/resources/styles/geosense-dark.css");
+        return f.exists() ? f.toURI().toString() : null;
+    }
+
     @Override
     public void start(Stage stage) {
         this.primaryStage = stage;
         stage.setTitle("GeoSense — Authority Command Center");
 
         BorderPane root = new BorderPane();
-        root.setStyle("-fx-background-color: " + BG_CANVAS + "; -fx-font-family: 'Segoe UI', system-ui, sans-serif;");
+        root.setStyle("-fx-background-color: " + NAVY_BG + ";");
 
         root.setLeft(buildSidebar(stage));
 
@@ -136,28 +145,33 @@ public class GeoSenseAuthorityApp extends Application {
 
         ScrollPane scroll = new ScrollPane(contentHost);
         scroll.setFitToWidth(true);
-        scroll.setStyle("-fx-background: " + BG_CANVAS + "; -fx-background-color: " + BG_CANVAS + ";");
+        scroll.getStyleClass().add("workspace-scroll");
         contentHost.setPadding(new Insets(20));
         mainShell.setCenter(scroll);
 
         root.setCenter(mainShell);
 
         initPages();
-        switchPage("Authority Dashboard", "Real-time landslide intelligence, early warning & coordinated response");
+        switchPage("Overview", "Real-time landslide intelligence, early warning & coordinated response");
 
-        dashboardScene = new Scene(root, 1360, 820);
+        dashboardScene = new Scene(root, 1380, 840);
         loginScene = buildLoginScene(stage);
+        String cssUrl = resolveStylesheetUrl();
+        if (cssUrl != null) {
+            dashboardScene.getStylesheets().add(cssUrl);
+            loginScene.getStylesheets().add(cssUrl);
+        }
 
         // Always show Login screen first before entering the Command Center
         stage.setScene(loginScene);
-        stage.setMinWidth(1024);
+        stage.setMinWidth(1040);
         stage.setMinHeight(700);
         stage.show();
     }
 
     private Scene buildLoginScene(Stage stage) {
         StackPane rootStack = new StackPane();
-        rootStack.setStyle("-fx-background-color: " + EMERALD_DARK + "; -fx-font-family: 'Segoe UI', system-ui, sans-serif;");
+        rootStack.setStyle("-fx-background-color: " + NAVY_BG + ";");
 
         // Background mountain hero image (matching mobile app)
         try {
@@ -182,9 +196,9 @@ public class GeoSenseAuthorityApp extends Application {
             // Fallback to solid emerald background
         }
 
-        // Dark Emerald / Forest gradient overlay
+        // Dark Navy gradient overlay
         Region overlay = new Region();
-        overlay.setStyle("-fx-background-color: linear-gradient(to bottom, rgba(4, 34, 24, 0.78), rgba(6, 78, 59, 0.70));");
+        overlay.setStyle("-fx-background-color: linear-gradient(to bottom, rgba(11, 20, 39, 0.86), rgba(16, 27, 48, 0.80));");
         rootStack.getChildren().add(overlay);
 
         VBox wrapper = new VBox(16);
@@ -195,17 +209,17 @@ public class GeoSenseAuthorityApp extends Application {
         card.setMaxWidth(440);
         card.setPrefWidth(440);
         card.setPadding(new Insets(28, 30, 28, 30));
-        card.setStyle("-fx-background-color: #FFFFFF; -fx-background-radius: 16; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.28), 24, 0, 0, 8);");
+        card.setStyle("-fx-background-color: #1D2A3E; -fx-background-radius: 16; -fx-border-color: #304158; -fx-border-radius: 16; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 24, 0, 0, 8);");
 
         Label badge = new Label("SDMA AUTHORITY COMMAND CENTER");
-        badge.setStyle("-fx-background-color: #DCFCE7; -fx-text-fill: #065F46; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
+        badge.setStyle("-fx-background-color: rgba(50,185,238,0.16); -fx-text-fill: #32B9EE; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
 
         Label title = new Label("GeoSense Authority Sign In");
-        title.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
+        title.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #F3F7FC;");
 
         Label subtitle = new Label("Sign in with an authorized Disaster Management Authority account to access live telemetry, incidents, and alert publishing.");
         subtitle.setWrapText(true);
-        subtitle.setStyle("-fx-font-size: 12px; -fx-text-fill: #64748B;");
+        subtitle.setStyle("-fx-font-size: 12px; -fx-text-fill: #9BAFC7;");
 
         TextField emailField = new TextField("authority@geosense.in");
         emailField.setPromptText("authority@geosense.in");
@@ -285,8 +299,8 @@ public class GeoSenseAuthorityApp extends Application {
 
         card.getChildren().addAll(
                 badge, title, subtitle,
-                new Label("Authority Email or ID") {{ setStyle("-fx-font-size:12px; -fx-font-weight:bold; -fx-text-fill:#334155;"); }}, emailField,
-                new Label("Password") {{ setStyle("-fx-font-size:12px; -fx-font-weight:bold; -fx-text-fill:#334155;"); }}, passField,
+                new Label("Authority Email or ID") {{ setStyle("-fx-font-size:12px; -fx-font-weight:bold; -fx-text-fill:#9BAFC7;"); }}, emailField,
+                new Label("Password") {{ setStyle("-fx-font-size:12px; -fx-font-weight:bold; -fx-text-fill:#9BAFC7;"); }}, passField,
                 errorLabel,
                 signInBtn,
                 footerNote
@@ -298,33 +312,37 @@ public class GeoSenseAuthorityApp extends Application {
     }
 
     private VBox buildSidebar(Stage stage) {
-        VBox sidebar = new VBox(6);
-        sidebar.setPrefWidth(245);
-        sidebar.setPadding(new Insets(18, 14, 16, 14));
-        sidebar.setStyle("-fx-background-color: " + EMERALD_DARK + ";");
+        VBox sidebar = new VBox(4);
+        sidebar.setPrefWidth(250);
+        sidebar.setPadding(new Insets(16, 12, 14, 12));
+        sidebar.getStyleClass().add("sidebar");
 
         Label brand = new Label("GeoSense");
-        brand.setStyle("-fx-text-fill: #FFFFFF; -fx-font-size: 20px; -fx-font-weight: bold;");
+        brand.setStyle("-fx-text-fill: #F3F7FC; -fx-font-size: 20px; -fx-font-weight: bold;");
         Label subBrand = new Label("AUTHORITY COMMAND CENTER");
-        subBrand.setStyle("-fx-text-fill: #86EFAC; -fx-font-size: 10px; -fx-font-weight: bold;");
+        subBrand.setStyle("-fx-text-fill: #32B9EE; -fx-font-size: 10px; -fx-font-weight: bold;");
         VBox brandBox = new VBox(2, brand, subBrand);
-        brandBox.setPadding(new Insets(0, 4, 16, 4));
+        brandBox.setPadding(new Insets(0, 4, 12, 4));
 
         Label secLbl = new Label("OPERATIONS WORKSPACE");
-        secLbl.setStyle("-fx-text-fill: #6EE7B7; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 8 6 8;");
+        secLbl.setStyle("-fx-text-fill: #9BAFC7; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 8 4 8;");
 
         sidebar.getChildren().addAll(brandBox, secLbl);
 
         String[][] navItems = {
-                {"Authority Dashboard", "Real-time landslide intelligence, early warning & coordinated response"},
-                {"Risk Monitoring", "Spatial risk surveillance, rainfall overlays & sensor network intelligence"},
-                {"Prediction & Analysis", "Explainable AI assessments to turn environmental signals into early action"},
-                {"Incident Management", "Verify ground reports, prioritize response & track incidents to resolution"},
+                {"Overview", "Real-time landslide intelligence, early warning & coordinated response"},
+                {"Satellite Detection", "Prithvi-EO-2.0-300M Sentinel-2 L2A scene search & landslide segmentation"},
+                {"Susceptibility Analysis", "Multimodal baseline landslide susceptibility (ResNet50 + TerrainCNN)"},
+                {"Dynamic Risk Assessment", "6-factor weather, soil moisture, terrain & satellite risk fusion"},
+                {"GIS Map", "Regional OpenStreetMap GIS layers, hotspots & spatial exposure"},
+                {"Explainable AI & Trends", "Factor contributions, historical trends & assessment comparisons"},
+                {"AI Decision-Support Agent", "Grounded operational Q&A assistant (read-only safety guardrails)"},
+                {"Incidents", "Verify ground reports, prioritize response & track incidents to resolution"},
+                {"Alerts & Notifications", "Review risk alerts, approve public advisories & track Email + FCM + SMS delivery"},
+                {"Resources & Shelters", "Create, edit, verify, reject & manage emergency resources and shelters"},
                 {"Field Operations", "Coordinate field officers, deploy response teams & monitor inspections"},
-                {"Resources & Shelter", "Maintain shelter readiness, verify medical assets & coordinate relief"},
-                {"Alerts & Communication", "Review risk alerts, approve public advisories & track Email + FCM delivery"},
                 {"Reports & Analytics", "Evaluate district exposure, response outcomes & generate situation reports"},
-                {"System Administration", "Govern access, configure AI thresholds & inspect audit logs"}
+                {"Settings", "Govern access, configure AI thresholds & inspect audit logs"}
         };
 
         incidentBadge = new Label("0");
@@ -336,10 +354,11 @@ public class GeoSenseAuthorityApp extends Application {
             Button btn = new Button(title);
             btn.setMaxWidth(Double.MAX_VALUE);
             btn.setAlignment(Pos.CENTER_LEFT);
+            btn.getStyleClass().add("nav-btn");
             btn.setOnAction(e -> switchPage(title, sub));
             navButtons.put(title, btn);
 
-            if ("Incident Management".equals(title)) {
+            if ("Incidents".equals(title)) {
                 HBox row = new HBox(btn, incidentBadge);
                 HBox.setHgrow(btn, Priority.ALWAYS);
                 row.setAlignment(Pos.CENTER_LEFT);
@@ -352,16 +371,16 @@ public class GeoSenseAuthorityApp extends Application {
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
 
-        Label opsDot = new Label("● All systems operational");
-        opsDot.setStyle("-fx-text-fill: #34D399; -fx-font-size: 11px; -fx-font-weight: bold;");
+        Label opsDot = new Label("● Backend Telemetry");
+        opsDot.setStyle("-fx-text-fill: #32B9EE; -fx-font-size: 11px; -fx-font-weight: bold;");
         syncLabel = new Label("Last sync: Not connected");
-        syncLabel.setStyle("-fx-text-fill: #A7F3D0; -fx-font-size: 10px;");
+        syncLabel.setStyle("-fx-text-fill: #9BAFC7; -fx-font-size: 10px;");
         Label tagline = new Label("Predict Early. Monitor Continuously.\nRespond Intelligently. Save Lives.");
-        tagline.setStyle("-fx-text-fill: #6EE7B7; -fx-font-size: 10px; -fx-padding: 8 0 0 0;");
+        tagline.setStyle("-fx-text-fill: #64748B; -fx-font-size: 10px; -fx-padding: 6 0 0 0;");
 
         VBox footer = new VBox(4, opsDot, syncLabel, tagline);
-        footer.setPadding(new Insets(12, 8, 4, 8));
-        footer.setStyle("-fx-background-color: #04281C; -fx-background-radius: 8;");
+        footer.setPadding(new Insets(10, 8, 6, 8));
+        footer.setStyle("-fx-background-color: #0B1427; -fx-background-radius: 8; -fx-border-color: #304158; -fx-border-radius: 8;");
 
         sidebar.getChildren().addAll(spacer, footer);
         return sidebar;
@@ -369,30 +388,29 @@ public class GeoSenseAuthorityApp extends Application {
 
     private HBox buildTopBanner(Stage stage) {
         Label stateTop = new Label("NORTH EASTERN REGION / STATE DISASTER MANAGEMENT AUTHORITY");
-        stateTop.setStyle("-fx-text-fill: #A7F3D0; -fx-font-size: 10px; -fx-font-weight: bold;");
-        headerTitle = new Label("Authority Dashboard");
-        headerTitle.setStyle("-fx-text-fill: #FFFFFF; -fx-font-size: 22px; -fx-font-weight: bold;");
+        stateTop.setStyle("-fx-text-fill: #32B9EE; -fx-font-size: 10px; -fx-font-weight: bold;");
+        headerTitle = new Label("Overview");
+        headerTitle.setStyle("-fx-text-fill: #F3F7FC; -fx-font-size: 20px; -fx-font-weight: bold;");
         headerSubtitle = new Label("Real-time landslide intelligence, early warning & coordinated response");
-        headerSubtitle.setStyle("-fx-text-fill: #D1FAE5; -fx-font-size: 12px;");
+        headerSubtitle.setStyle("-fx-text-fill: #9BAFC7; -fx-font-size: 12px;");
         VBox left = new VBox(2, stateTop, headerTitle, headerSubtitle);
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         Label clock = new Label(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy · HH:mm")));
-        clock.setStyle("-fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-font-size: 12px;");
+        clock.setStyle("-fx-text-fill: #9BAFC7; -fx-font-weight: bold; -fx-font-size: 12px;");
         clock.setMinWidth(Region.USE_PREF_SIZE);
-        Label livePill = new Label("● LIVE");
-        livePill.setStyle("-fx-background-color: #10B981; -fx-text-fill: #FFFFFF; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
+        livePill.setStyle("-fx-background-color: #304158; -fx-text-fill: #F3F7FC; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
         livePill.setMinWidth(Region.USE_PREF_SIZE);
 
         Button refreshBtn = new Button("Refresh");
-        refreshBtn.setStyle("-fx-background-color: #FFFFFF; -fx-text-fill: #053324; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 6 12; cursor: hand;");
+        refreshBtn.setStyle(BTN_PRIMARY);
         refreshBtn.setMinWidth(Region.USE_PREF_SIZE);
         refreshBtn.setOnAction(e -> runAsync(this::refreshAllData));
 
         Button signOutBtn = new Button("Sign Out");
-        signOutBtn.setStyle("-fx-background-color: rgba(255,255,255,0.16); -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 6 12; cursor: hand;");
+        signOutBtn.setStyle(BTN_SECONDARY);
         signOutBtn.setMinWidth(Region.USE_PREF_SIZE);
         signOutBtn.setOnAction(e -> {
             api.clearToken();
@@ -400,17 +418,17 @@ public class GeoSenseAuthorityApp extends Application {
         });
 
         userAvatarLabel = new Label("SD");
-        userAvatarLabel.setStyle("-fx-background-color: #0D8A5E; -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-font-size: 12px; -fx-background-radius: 18;");
+        userAvatarLabel.setStyle("-fx-background-color: #168FD0; -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-font-size: 12px; -fx-background-radius: 18;");
         userAvatarLabel.setPrefSize(34, 34);
         userAvatarLabel.setMinSize(34, 34);
         userAvatarLabel.setMaxSize(34, 34);
         userAvatarLabel.setAlignment(Pos.CENTER);
 
         userNameLabel = new Label("SDMA Director");
-        userNameLabel.setStyle("-fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-font-size: 12px;");
+        userNameLabel.setStyle("-fx-text-fill: #F3F7FC; -fx-font-weight: bold; -fx-font-size: 12px;");
         userNameLabel.setMinWidth(Region.USE_PREF_SIZE);
         userRoleLabel = new Label("AUTHORITY");
-        userRoleLabel.setStyle("-fx-text-fill: #A7F3D0; -fx-font-size: 10px;");
+        userRoleLabel.setStyle("-fx-text-fill: #32B9EE; -fx-font-size: 10px;");
         userRoleLabel.setMinWidth(Region.USE_PREF_SIZE);
         VBox userInfo = new VBox(1, userNameLabel, userRoleLabel);
         userInfo.setAlignment(Pos.CENTER_LEFT);
@@ -424,8 +442,8 @@ public class GeoSenseAuthorityApp extends Application {
 
         HBox banner = new HBox(16, left, spacer, right);
         banner.setAlignment(Pos.CENTER_LEFT);
-        banner.setPadding(new Insets(14, 22, 14, 22));
-        banner.setStyle("-fx-background-color: linear-gradient(to right, " + EMERALD_DARK + ", " + EMERALD_MID + ");");
+        banner.setPadding(new Insets(12, 22, 12, 22));
+        banner.getStyleClass().add("top-banner");
         return banner;
     }
 
@@ -434,23 +452,25 @@ public class GeoSenseAuthorityApp extends Application {
         headerSubtitle.setText(subtitle);
         for (Map.Entry<String, Button> e : navButtons.entrySet()) {
             boolean active = e.getKey().equals(name);
-            e.getValue().setStyle(active
-                    ? "-fx-background-color: " + EMERALD_ACTIVE + "; -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 10 12;"
-                    : "-fx-background-color: transparent; -fx-text-fill: #D1FAE5; -fx-background-radius: 8; -fx-padding: 10 12;");
+            e.getValue().getStyleClass().setAll(active ? "nav-btn-active" : "nav-btn");
         }
         contentHost.getChildren().setAll(pages.get(name));
     }
 
     private void initPages() {
-        pages.put("Authority Dashboard", buildDashboardPage());
-        pages.put("Risk Monitoring", buildRiskMonitoringPage());
-        pages.put("Prediction & Analysis", buildPredictionPage());
-        pages.put("Incident Management", buildIncidentsPage());
+        pages.put("Overview", buildDashboardPage());
+        pages.put("Satellite Detection", buildSatellitePage());
+        pages.put("Susceptibility Analysis", buildSusceptibilityPage());
+        pages.put("Dynamic Risk Assessment", buildDynamicRiskPage());
+        pages.put("GIS Map", buildRiskMonitoringPage());
+        pages.put("Explainable AI & Trends", buildXaiTrendsPage());
+        pages.put("AI Decision-Support Agent", buildPredictionPage());
+        pages.put("Incidents", buildIncidentsPage());
+        pages.put("Alerts & Notifications", buildAlertsPage());
+        pages.put("Resources & Shelters", buildResourcesPage());
         pages.put("Field Operations", buildFieldOpsPage());
-        pages.put("Resources & Shelter", buildResourcesPage());
-        pages.put("Alerts & Communication", buildAlertsPage());
         pages.put("Reports & Analytics", buildReportsPage());
-        pages.put("System Administration", buildAdminPage());
+        pages.put("Settings", buildAdminPage());
     }
 
     // =========================================================
@@ -462,7 +482,7 @@ public class GeoSenseAuthorityApp extends Application {
                 makeKpiCard("Moderate risk locations", kpiModRisk, "#D97706", "Monitored points"),
                 makeKpiCard("Low risk locations", kpiLowRisk, "#059669", "Baseline locations"),
                 makeKpiCard("Active incidents", kpiActiveInc, "#EA580C", "Citizen + Officer"),
-                makeKpiCard("Verified shelters & assets", kpiShelters, "#0D8A5E", "Phase 7 verified")
+                makeKpiCard("Verified shelters & assets", kpiShelters, "#0D8A5E", "Verified assets")
         );
 
         // Left: GIS Map Card
@@ -470,48 +490,48 @@ public class GeoSenseAuthorityApp extends Application {
         mapCard.setStyle(CARD_STYLE);
         HBox.setHgrow(mapCard, Priority.ALWAYS);
         Label mTitle = new Label("Landslide risk map");
-        mTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
+        mTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #F3F7FC;");
         Label mSub = new Label("North Eastern India • Regional risk zones & verified hotspots (EPSG:4326)");
-        mSub.setStyle("-fx-font-size: 11px; -fx-text-fill: #64748B;");
+        mSub.setStyle("-fx-font-size: 11px; -fx-text-fill: #9BAFC7;");
         drawMapCanvas(dashMapCanvas, new ArrayList<>());
         Label legend = new Label("● High/Critical   ● Moderate   ● Low   (Provisional heuristic index, not calibrated probability)");
-        legend.setStyle("-fx-font-size: 11px; -fx-text-fill: #64748B;");
+        legend.setStyle("-fx-font-size: 11px; -fx-text-fill: #9BAFC7;");
         mapCard.getChildren().addAll(mTitle, mSub, dashMapCanvas, legend);
 
         // Right: AI Risk Prediction Card (with circular gauge + XAI box)
         VBox aiCard = new VBox(12);
         aiCard.setPrefWidth(390);
         aiCard.setStyle(CARD_STYLE);
-        Label aTitle = new Label("AI risk index (Phase 3 + 5)");
-        aTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
+        Label aTitle = new Label("AI risk index");
+        aTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #F3F7FC;");
 
         Circle bgCircle = new Circle(46, 46, 38);
         bgCircle.setFill(Color.TRANSPARENT);
-        bgCircle.setStroke(Color.web("#E2E8F0"));
+        bgCircle.setStroke(Color.web("#304158"));
         bgCircle.setStrokeWidth(8);
         gaugeArc.setFill(Color.TRANSPARENT);
-        gaugeArc.setStroke(Color.web("#DC2626"));
+        gaugeArc.setStroke(Color.web("#32B9EE"));
         gaugeArc.setStrokeWidth(8);
         gaugeArc.setStrokeLineCap(StrokeLineCap.ROUND);
         gaugeArc.setType(ArcType.OPEN);
-        gaugeScoreLabel.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
+        gaugeScoreLabel.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #F3F7FC;");
         StackPane gaugePane = new StackPane(new Pane(bgCircle, gaugeArc), gaugeScoreLabel);
         gaugePane.setPrefSize(96, 96);
 
         VBox statsCol = new VBox(6,
-                new HBox(8, new Label("Rainfall / 24h:") {{ setStyle("-fx-text-fill:#64748B;"); }}, rain24Label),
-                new HBox(8, new Label("Slope / Elevation:") {{ setStyle("-fx-text-fill:#64748B;"); }}, slopeLabel)
+                new HBox(8, new Label("Rainfall / 24h:") {{ setStyle("-fx-text-fill:#9BAFC7;"); }}, rain24Label),
+                new HBox(8, new Label("Slope / Elevation:") {{ setStyle("-fx-text-fill:#9BAFC7;"); }}, slopeLabel)
         );
         HBox gaugeRow = new HBox(16, gaugePane, statsCol);
         gaugeRow.setAlignment(Pos.CENTER_LEFT);
 
         VBox whyBox = new VBox(4,
-                new Label("WHY THIS RISK INDEX?") {{ setStyle("-fx-text-fill:#B45309; -fx-font-weight:bold; -fx-font-size:11px;"); }},
+                new Label("WHY THIS RISK INDEX?") {{ setStyle("-fx-text-fill:#32B9EE; -fx-font-weight:bold; -fx-font-size:11px;"); }},
                 xaiWhyLabel
         );
         xaiWhyLabel.setWrapText(true);
-        xaiWhyLabel.setStyle("-fx-text-fill: #78350F; -fx-font-size: 12px;");
-        whyBox.setStyle("-fx-background-color: #FEF3C7; -fx-background-radius: 8; -fx-padding: 10;");
+        xaiWhyLabel.setStyle("-fx-text-fill: #CBD5E1; -fx-font-size: 12px;");
+        whyBox.setStyle("-fx-background-color: #172438; -fx-border-color: #304158; -fx-border-radius: 8; -fx-background-radius: 8; -fx-padding: 10;");
 
         Button runBtn = new Button("Assess Shillong (Live Open-Meteo)");
         runBtn.setStyle(BTN_PRIMARY);
@@ -552,7 +572,7 @@ public class GeoSenseAuthorityApp extends Application {
 
         Button qaWarn = new Button("Issue warning"); qaWarn.setStyle(BTN_SECONDARY);
         qaWarn.setMaxWidth(Double.MAX_VALUE); qaWarn.setMinWidth(Region.USE_PREF_SIZE);
-        qaWarn.setOnAction(e -> switchPage("Alerts & Communication", "Review risk alerts, approve public advisories & track Email + FCM delivery"));
+        qaWarn.setOnAction(e -> switchPage("Alerts & Notifications", "Review risk alerts, approve public advisories & track Email + FCM + SMS delivery"));
 
         Button qaOps = new Button("Deploy officer"); qaOps.setStyle(BTN_SECONDARY);
         qaOps.setMaxWidth(Double.MAX_VALUE); qaOps.setMinWidth(Region.USE_PREF_SIZE);
@@ -560,7 +580,7 @@ public class GeoSenseAuthorityApp extends Application {
 
         Button qaRes = new Button("Allocate relief"); qaRes.setStyle(BTN_SECONDARY);
         qaRes.setMaxWidth(Double.MAX_VALUE); qaRes.setMinWidth(Region.USE_PREF_SIZE);
-        qaRes.setOnAction(e -> switchPage("Resources & Shelter", "Maintain shelter readiness, verify medical assets & coordinate relief"));
+        qaRes.setOnAction(e -> switchPage("Resources & Shelters", "Create, edit, verify, reject & manage emergency resources and shelters"));
 
         Button qaRep = new Button("Generate report"); qaRep.setStyle(BTN_PRIMARY);
         qaRep.setMaxWidth(Double.MAX_VALUE); qaRep.setMinWidth(Region.USE_PREF_SIZE);
@@ -584,18 +604,248 @@ public class GeoSenseAuthorityApp extends Application {
     }
 
     // =========================================================
-    // PAGE 2: RISK MONITORING
+    // PHASE 1: SATELLITE DETECTION (TWO-COLUMN LAYOUT)
+    // =========================================================
+    private Node buildSatellitePage() {
+        VBox left = new VBox(10);
+        left.setPrefWidth(360);
+        left.setStyle(CARD_STYLE);
+        Label lTitle = new Label("Sentinel-2 L2A Scene Search & Prithvi");
+        lTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #32B9EE;");
+
+        TextField latF = new TextField("25.2702");
+        TextField lonF = new TextField("91.7323");
+        TextField radF = new TextField("2.0");
+        TextField cloudF = new TextField("30");
+        TextField sceneF = new TextField();
+        sceneF.setPromptText("Optional Scene ID (auto if blank)");
+
+        TextArea satOut = new TextArea("Click 'Search Sentinel-2 Scenes' to query Microsoft Planetary Computer STAC or 'Analyze with Prithvi' to run detection.");
+        satOut.setEditable(false); satOut.setWrapText(true); satOut.setPrefHeight(360);
+
+        Button searchBtn = new Button("Search Sentinel-2 Scenes"); searchBtn.setStyle(BTN_SECONDARY); searchBtn.setMaxWidth(Double.MAX_VALUE);
+        searchBtn.setOnAction(e -> runAsync(() -> {
+            String resp = api.searchSatelliteScenes(
+                    Double.parseDouble(latF.getText().trim()), Double.parseDouble(lonF.getText().trim()),
+                    Double.parseDouble(radF.getText().trim()), Double.parseDouble(cloudF.getText().trim()));
+            Platform.runLater(() -> satOut.setText("STAC Scene Search Results:\n" + resp));
+        }));
+
+        Button runBtn = new Button("Analyze with Prithvi"); runBtn.setStyle(BTN_PRIMARY); runBtn.setMaxWidth(Double.MAX_VALUE);
+        runBtn.setOnAction(e -> {
+            runBtn.setDisable(true);
+            runAsync(() -> {
+                try {
+                    String resp = api.analyzeSatelliteLocation(
+                            Double.parseDouble(latF.getText().trim()), Double.parseDouble(lonF.getText().trim()),
+                            Double.parseDouble(radF.getText().trim()), Double.parseDouble(cloudF.getText().trim()),
+                            sceneF.getText().trim());
+                    Platform.runLater(() -> satOut.setText("Prithvi Detection Result:\n" + resp));
+                } finally {
+                    Platform.runLater(() -> runBtn.setDisable(false));
+                }
+            });
+        });
+
+        left.getChildren().addAll(lTitle,
+                new Label("Latitude:"), latF, new Label("Longitude:"), lonF,
+                new Label("AOI Radius (km):"), radF, new Label("Max Cloud (%):"), cloudF,
+                new Label("Scene ID (optional):"), sceneF, searchBtn, runBtn);
+
+        VBox right = new VBox(10);
+        right.setStyle(CARD_STYLE);
+        HBox.setHgrow(right, Priority.ALWAYS);
+        right.getChildren().addAll(new Label("Satellite Detection Output & Metadata") {{ setStyle("-fx-font-weight:bold;-fx-text-fill:#32B9EE;"); }}, satOut);
+
+        HBox split = new HBox(14, left, right);
+        return split;
+    }
+
+    // =========================================================
+    // PHASE 2: SUSCEPTIBILITY ANALYSIS (TWO-COLUMN LAYOUT)
+    // =========================================================
+    private Node buildSusceptibilityPage() {
+        VBox left = new VBox(10);
+        left.setPrefWidth(360);
+        left.setStyle(CARD_STYLE);
+        Label lTitle = new Label("Baseline Susceptibility (ResNet50 + TerrainCNN)");
+        lTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #32B9EE;");
+
+        TextField latF = new TextField("25.2702");
+        TextField lonF = new TextField("91.7323");
+        TextField radF = new TextField("2.0");
+        TextField cloudF = new TextField("30");
+        TextField sceneF = new TextField();
+        sceneF.setPromptText("Optional Sentinel-2 Scene ID");
+
+        TextArea suscOut = new TextArea("Experimental academic weights (vinukatashidu/landslide-detection-multimodal) — not a calibrated probability.");
+        suscOut.setEditable(false); suscOut.setWrapText(true); suscOut.setPrefHeight(330);
+
+        Button runBtn = new Button("Analyze Baseline Susceptibility"); runBtn.setStyle(BTN_PRIMARY); runBtn.setMaxWidth(Double.MAX_VALUE);
+        runBtn.setOnAction(e -> {
+            runBtn.setDisable(true);
+            runAsync(() -> {
+                try {
+                    String resp = api.analyzeSusceptibilityLocation(
+                            Double.parseDouble(latF.getText().trim()), Double.parseDouble(lonF.getText().trim()),
+                            Double.parseDouble(radF.getText().trim()), Double.parseDouble(cloudF.getText().trim()),
+                            sceneF.getText().trim());
+                    Platform.runLater(() -> suscOut.setText("Susceptibility Result:\n" + resp));
+                } finally {
+                    Platform.runLater(() -> runBtn.setDisable(false));
+                }
+            });
+        });
+
+        Button infoBtn = new Button("Model & Coverage Info"); infoBtn.setStyle(BTN_SECONDARY); infoBtn.setMaxWidth(Double.MAX_VALUE);
+        infoBtn.setOnAction(e -> runAsync(() -> {
+            String resp = api.getSusceptibilityInfo();
+            Platform.runLater(() -> suscOut.setText("Model Info:\n" + resp));
+        }));
+
+        left.getChildren().addAll(lTitle,
+                new Label("Latitude:"), latF, new Label("Longitude:"), lonF,
+                new Label("AOI Radius (km):"), radF, new Label("Max Cloud (%):"), cloudF,
+                new Label("Scene ID (optional):"), sceneF, runBtn, infoBtn);
+
+        HBox legend = new HBox(12,
+                new Label("● LOW (<0.15)") {{ setStyle("-fx-text-fill:#10B981;-fx-font-weight:bold;"); }},
+                new Label("● MODERATE (0.15–0.291)") {{ setStyle("-fx-text-fill:#FACC15;-fx-font-weight:bold;"); }},
+                new Label("● HIGH (0.291–0.60)") {{ setStyle("-fx-text-fill:#F97316;-fx-font-weight:bold;"); }},
+                new Label("● VERY HIGH (>=0.60)") {{ setStyle("-fx-text-fill:#EF4444;-fx-font-weight:bold;"); }});
+        VBox right = new VBox(10,
+                new Label("Susceptibility Output & Legend (Uncalibrated Prototype)") {{ setStyle("-fx-font-weight:bold;-fx-text-fill:#32B9EE;"); }},
+                legend, suscOut);
+        right.setStyle(CARD_STYLE);
+        HBox.setHgrow(right, Priority.ALWAYS);
+
+        return new HBox(14, left, right);
+    }
+
+    // =========================================================
+    // PHASE 3: DYNAMIC RISK ASSESSMENT (TWO-COLUMN LAYOUT)
+    // =========================================================
+    private Node buildDynamicRiskPage() {
+        VBox left = new VBox(10);
+        left.setPrefWidth(360);
+        left.setStyle(CARD_STYLE);
+        Label lTitle = new Label("6-Factor Dynamic Risk Fusion");
+        lTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #32B9EE;");
+
+        TextField latF = new TextField("25.2702");
+        TextField lonF = new TextField("91.7323");
+        TextField locF = new TextField("Cherrapunji, Meghalaya");
+        TextField elevF = new TextField("1484");
+        TextField slopeF = new TextField("28");
+
+        TextArea riskOut = new TextArea("Click 'Assess Dynamic Landslide Risk' to fetch live Open-Meteo rainfall + soil moisture and compute the 0–100 rule-derived risk index.");
+        riskOut.setEditable(false); riskOut.setWrapText(true); riskOut.setPrefHeight(340);
+
+        Button runBtn = new Button("Assess Dynamic Landslide Risk"); runBtn.setStyle(BTN_PRIMARY); runBtn.setMaxWidth(Double.MAX_VALUE);
+        runBtn.setOnAction(e -> {
+            runBtn.setDisable(true);
+            runAsync(() -> {
+                try {
+                    String resp = api.analyzeRisk(
+                            Double.parseDouble(latF.getText().trim()), Double.parseDouble(lonF.getText().trim()),
+                            locF.getText().trim(), Double.parseDouble(elevF.getText().trim()), Double.parseDouble(slopeF.getText().trim()));
+                    Platform.runLater(() -> riskOut.setText("Dynamic Risk Result:\n" + resp));
+                    refreshAllData();
+                } finally {
+                    Platform.runLater(() -> runBtn.setDisable(false));
+                }
+            });
+        });
+
+        left.getChildren().addAll(lTitle,
+                new Label("Location Name:"), locF, new Label("Latitude:"), latF, new Label("Longitude:"), lonF,
+                new Label("Elevation (m):"), elevF, new Label("Slope (deg):"), slopeF, runBtn);
+
+        VBox right = new VBox(10,
+                new Label("Dynamic Risk Score, Rainfall & Completeness") {{ setStyle("-fx-font-weight:bold;-fx-text-fill:#32B9EE;"); }},
+                riskOut);
+        right.setStyle(CARD_STYLE);
+        HBox.setHgrow(right, Priority.ALWAYS);
+        return new HBox(14, left, right);
+    }
+
+    // =========================================================
+    // PHASE 5: EXPLAINABLE AI & TRENDS
+    // =========================================================
+    private Node buildXaiTrendsPage() {
+        VBox card = new VBox(12);
+        card.setStyle(CARD_STYLE);
+        Label t = new Label("Explainable AI (XAI) & Historical Risk Trends");
+        t.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #32B9EE;");
+        TextField locIdF = new TextField("loc_25.270_91.732");
+        TextArea xaiOut = new TextArea("Enter a Location ID (e.g. loc_25.270_91.732) to inspect historical risk trends and factor contributions.");
+        xaiOut.setEditable(false); xaiOut.setWrapText(true); xaiOut.setPrefHeight(360);
+        Button loadBtn = new Button("Load Location Trends"); loadBtn.setStyle(BTN_PRIMARY);
+        loadBtn.setOnAction(e -> runAsync(() -> {
+            String resp = api.getRiskTrends(locIdF.getText().trim());
+            Platform.runLater(() -> xaiOut.setText("Risk & Rainfall Trends:\n" + resp));
+        }));
+        card.getChildren().addAll(t, new HBox(10, new Label("Location ID:"), locIdF, loadBtn), xaiOut);
+        return card;
+    }
+
+    // =========================================================
+    // PAGE 2: RISK MONITORING / GIS MAP
     // =========================================================
     private Node buildRiskMonitoringPage() {
         VBox card = new VBox(12);
         card.setStyle(CARD_STYLE);
-        Label t = new Label("Terrain & monitoring network (Phase 3 + Phase 4 GIS)");
+        Label t = new Label("Risk, GIS, Satellite & Susceptibility Console (GeoSense)");
         t.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
-        drawMapCanvas(monitorMapCanvas, new ArrayList<>());
-        Button refreshMap = new Button("Refresh GIS Hotspots");
-        refreshMap.setStyle(BTN_PRIMARY);
+
+        TextField latF = new TextField("25.2702"); latF.setPrefWidth(95);
+        TextField lonF = new TextField("91.7323"); lonF.setPrefWidth(95);
+        TextField locF = new TextField("Cherrapunji, Meghalaya"); locF.setPrefWidth(180);
+        TextField elevF = new TextField("1484"); elevF.setPrefWidth(75);
+        TextField slopeF = new TextField("28"); slopeF.setPrefWidth(65);
+        TextArea phaseOutput = new TextArea("Click an action below to query live Sentinel-2 scenes, Susceptibility status, or Open-Meteo Risk.");
+        phaseOutput.setEditable(false); phaseOutput.setWrapText(true); phaseOutput.setPrefHeight(130);
+
+        Button runRiskBtn = new Button("Analyze Risk"); runRiskBtn.setStyle(BTN_PRIMARY);
+        runRiskBtn.setOnAction(e -> runAsync(() -> {
+            String resp = api.analyzeRisk(
+                    Double.parseDouble(latF.getText().trim()),
+                    Double.parseDouble(lonF.getText().trim()),
+                    locF.getText().trim(),
+                    Double.parseDouble(elevF.getText().trim()),
+                    Double.parseDouble(slopeF.getText().trim())
+            );
+            String cat = ApiClient.extractJsonString(resp, "risk_category");
+            String sc = ApiClient.extractJsonNumber(resp, "risk_score");
+            String exp = ApiClient.extractJsonString(resp, "explanation");
+            Platform.runLater(() -> phaseOutput.setText("Result: " + cat + " (" + sc + "/100)\n" + exp));
+            refreshAllData();
+        }));
+
+        Button satBtn = new Button("Search Sentinel-2 Scenes"); satBtn.setStyle(BTN_SECONDARY);
+        satBtn.setOnAction(e -> runAsync(() -> {
+            String resp = api.searchSatelliteScenes(
+                    Double.parseDouble(latF.getText().trim()),
+                    Double.parseDouble(lonF.getText().trim()),
+                    2.0, 30.0
+            );
+            Platform.runLater(() -> phaseOutput.setText("Sentinel-2 L2A Search:\n" + resp.substring(0, Math.min(resp.length(), 900))));
+        }));
+
+        Button suscBtn = new Button("Model Info"); suscBtn.setStyle(BTN_SECONDARY);
+        suscBtn.setOnAction(e -> runAsync(() -> {
+            String resp = api.getSusceptibilityInfo();
+            Platform.runLater(() -> phaseOutput.setText("Multimodal Susceptibility:\n" + resp.substring(0, Math.min(resp.length(), 900))));
+        }));
+
+        Button refreshMap = new Button("Refresh GIS Hotspots"); refreshMap.setStyle(BTN_SECONDARY);
         refreshMap.setOnAction(e -> runAsync(this::refreshAllData));
-        card.getChildren().addAll(t, monitorMapCanvas, refreshMap);
+
+        HBox inputs = new HBox(8, new Label("Lat:"), latF, new Label("Lon:"), lonF, new Label("Location:"), locF, new Label("Elev(m):"), elevF, new Label("Slope(°):"), slopeF);
+        inputs.setAlignment(Pos.CENTER_LEFT);
+        HBox actions = new HBox(10, runRiskBtn, satBtn, suscBtn, refreshMap);
+        drawMapCanvas(monitorMapCanvas, new ArrayList<>());
+        card.getChildren().addAll(t, inputs, actions, phaseOutput, monitorMapCanvas);
         return card;
     }
 
@@ -605,7 +855,7 @@ public class GeoSenseAuthorityApp extends Application {
     private Node buildPredictionPage() {
         VBox card = new VBox(12);
         card.setStyle(CARD_STYLE);
-        Label t = new Label("Explainable AI & Decision-Support Agent (Phases 5 & 6)");
+        Label t = new Label("Explainable AI & Decision-Support Agent");
         t.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
 
         agentChatArea.setEditable(false);
@@ -681,46 +931,268 @@ public class GeoSenseAuthorityApp extends Application {
     }
 
     // =========================================================
-    // PAGE 6: RESOURCES & SHELTER
+    // PAGE 6: RESOURCES & SHELTER (COMPLETE ADMIN MANAGEMENT)
     // =========================================================
     private Node buildResourcesPage() {
-        TableView<ResourceRow> table = new TableView<>(resourceRows);
-        table.setPrefHeight(360);
-        TableColumn<ResourceRow, String> c1 = new TableColumn<>("ID"); c1.setCellValueFactory(d -> d.getValue().id);
-        TableColumn<ResourceRow, String> c2 = new TableColumn<>("Facility"); c2.setCellValueFactory(d -> d.getValue().name); c2.setPrefWidth(220);
-        TableColumn<ResourceRow, String> c3 = new TableColumn<>("Type"); c3.setCellValueFactory(d -> d.getValue().type);
-        TableColumn<ResourceRow, String> c4 = new TableColumn<>("Verification"); c4.setCellValueFactory(d -> d.getValue().verification);
-        TableColumn<ResourceRow, String> c5 = new TableColumn<>("Operational"); c5.setCellValueFactory(d -> d.getValue().operational);
-        TableColumn<ResourceRow, String> c6 = new TableColumn<>("Availability"); c6.setCellValueFactory(d -> d.getValue().availability);
-        table.getColumns().addAll(c1, c2, c3, c4, c5, c6);
+        FilteredList<ResourceRow> filtered = new FilteredList<>(resourceRows, r -> true);
 
-        Button verBtn = new Button("Verify resource"); verBtn.setStyle(BTN_PRIMARY);
-        Button rejBtn = new Button("Reject resource"); rejBtn.setStyle(BTN_DANGER);
-        verBtn.setOnAction(e -> {
-            ResourceRow sel = table.getSelectionModel().getSelectedItem();
-            if (sel != null) runAsync(() -> { api.verifyResource(sel.id.get(), "VERIFIED"); refreshAllData(); });
-        });
-        rejBtn.setOnAction(e -> {
-            ResourceRow sel = table.getSelectionModel().getSelectedItem();
-            if (sel != null) runAsync(() -> { api.verifyResource(sel.id.get(), "REJECTED"); refreshAllData(); });
+        TextField searchField = new TextField();
+        searchField.setPromptText("Search by name, ID, state, or district...");
+        HBox.setHgrow(searchField, Priority.ALWAYS);
+
+        ComboBox<String> typeFilter = new ComboBox<>(FXCollections.observableArrayList(
+                "ALL", "SHELTER", "HOSPITAL", "HEALTH_CENTRE", "AMBULANCE",
+                "RESCUE_TEAM", "FIRE_STATION", "POLICE_STATION", "RELIEF_CENTRE", "HEAVY_EQUIPMENT"
+        ));
+        typeFilter.setValue("ALL");
+
+        ComboBox<String> verFilter = new ComboBox<>(FXCollections.observableArrayList("ALL", "PENDING", "VERIFIED", "REJECTED"));
+        verFilter.setValue("ALL");
+
+        ComboBox<String> availFilter = new ComboBox<>(FXCollections.observableArrayList("ALL", "AVAILABLE", "LIMITED", "FULL", "UNAVAILABLE", "UNKNOWN"));
+        availFilter.setValue("ALL");
+
+        Runnable applyFilters = () -> {
+            String q = searchField.getText() == null ? "" : searchField.getText().trim().toLowerCase();
+            String tf = typeFilter.getValue();
+            String vf = verFilter.getValue();
+            String af = availFilter.getValue();
+            filtered.setPredicate(r -> {
+                if (!"ALL".equals(tf) && !tf.equalsIgnoreCase(r.type.get())) return false;
+                if (!"ALL".equals(vf) && !vf.equalsIgnoreCase(r.verification.get())) return false;
+                if (!"ALL".equals(af) && !af.equalsIgnoreCase(r.availability.get())) return false;
+                if (!q.isEmpty()) {
+                    String hay = (r.id.get() + " " + r.name.get() + " " + r.state.get() + " " + r.district.get()).toLowerCase();
+                    return hay.contains(q);
+                }
+                return true;
+            });
+        };
+        searchField.textProperty().addListener((o, ov, nv) -> applyFilters.run());
+        typeFilter.setOnAction(e -> applyFilters.run());
+        verFilter.setOnAction(e -> applyFilters.run());
+        availFilter.setOnAction(e -> applyFilters.run());
+
+        Button clearFiltersBtn = new Button("Clear Filters");
+        clearFiltersBtn.setStyle(BTN_SECONDARY);
+        clearFiltersBtn.setOnAction(e -> {
+            searchField.clear();
+            typeFilter.setValue("ALL");
+            verFilter.setValue("ALL");
+            availFilter.setValue("ALL");
+            applyFilters.run();
         });
 
-        TextField rName = new TextField(); rName.setPromptText("Facility name");
-        ComboBox<String> rType = new ComboBox<>(FXCollections.observableArrayList("HOSPITAL", "SHELTER", "AMBULANCE", "RESCUE_TEAM", "FIRE_STATION"));
-        rType.setValue("SHELTER");
-        TextField rState = new TextField("Meghalaya");
-        Button addBtn = new Button("Add candidate (PENDING)"); addBtn.setStyle(BTN_SECONDARY);
-        addBtn.setOnAction(e -> {
-            if (!rName.getText().isBlank()) runAsync(() -> {
-                api.createResource(rName.getText().trim(), rType.getValue(), rState.getText().trim(), 25.5788, 91.8933);
-                Platform.runLater(rName::clear);
-                refreshAllData();
+        TableView<ResourceRow> table = new TableView<>(filtered);
+        table.setPrefHeight(320);
+        TableColumn<ResourceRow, String> c1 = new TableColumn<>("ID"); c1.setCellValueFactory(d -> d.getValue().id); c1.setPrefWidth(105);
+        TableColumn<ResourceRow, String> c2 = new TableColumn<>("Facility Name"); c2.setCellValueFactory(d -> d.getValue().name); c2.setPrefWidth(190);
+        TableColumn<ResourceRow, String> c3 = new TableColumn<>("Type"); c3.setCellValueFactory(d -> d.getValue().type); c3.setPrefWidth(105);
+        TableColumn<ResourceRow, String> c4 = new TableColumn<>("State / District"); c4.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().state.get() + (d.getValue().district.get().isEmpty() ? "" : " · " + d.getValue().district.get()))); c4.setPrefWidth(140);
+        TableColumn<ResourceRow, String> c5 = new TableColumn<>("Cap / Occ"); c5.setCellValueFactory(d -> new SimpleStringProperty((d.getValue().capacity.get().isEmpty() ? "—" : d.getValue().capacity.get()) + " / " + (d.getValue().occupancy.get().isEmpty() ? "—" : d.getValue().occupancy.get()))); c5.setPrefWidth(80);
+        TableColumn<ResourceRow, String> c6 = new TableColumn<>("Verification"); c6.setCellValueFactory(d -> d.getValue().verification); c6.setPrefWidth(95);
+        TableColumn<ResourceRow, String> c7 = new TableColumn<>("Operational"); c7.setCellValueFactory(d -> d.getValue().operational); c7.setPrefWidth(110);
+        TableColumn<ResourceRow, String> c8 = new TableColumn<>("Availability"); c8.setCellValueFactory(d -> d.getValue().availability); c8.setPrefWidth(95);
+        table.getColumns().addAll(c1, c2, c3, c4, c5, c6, c7, c8);
+
+        TextArea detailsArea = new TextArea("Select a resource row to view full coordinates, contact info, source, and audit history.");
+        detailsArea.setEditable(false);
+        detailsArea.setWrapText(true);
+        detailsArea.setPrefHeight(125);
+
+        table.getSelectionModel().selectedItemProperty().addListener((o, ov, sel) -> {
+            if (sel == null) return;
+            detailsArea.setText(String.format(
+                    "ID: %s | Name: %s (%s)\nLocation: %s, %s | Address: %s | Coords: %s, %s\n" +
+                    "Contact: %s | Capacity: %s | Occupancy: %s\nStatus: Verification=%s, Operational=%s, Availability=%s\nSource: %s | Updated: %s",
+                    sel.id.get(), sel.name.get(), sel.type.get(),
+                    sel.state.get(), sel.district.get(), sel.address.get(), sel.latitude.get(), sel.longitude.get(),
+                    sel.contact.get(), sel.capacity.get(), sel.occupancy.get(),
+                    sel.verification.get(), sel.operational.get(), sel.availability.get(),
+                    sel.source.get(), sel.updatedAt.get()
+            ));
+            runAsync(() -> {
+                String hist = api.getResourceHistory(sel.id.get());
+                Platform.runLater(() -> detailsArea.appendText("\n\nAudit History:\n" + hist.substring(0, Math.min(hist.length(), 450))));
             });
         });
 
-        VBox card = new VBox(12, new HBox(10, verBtn, rejBtn), table, new HBox(10, rName, rType, rState, addBtn));
+        Button createBtn = new Button("+ Create Resource / Add Shelter");
+        createBtn.setStyle(BTN_PRIMARY);
+        createBtn.setOnAction(e -> showResourceModal(null));
+
+        Button editBtn = new Button("Edit Details");
+        editBtn.setStyle(BTN_SECONDARY);
+        editBtn.setOnAction(e -> {
+            ResourceRow sel = table.getSelectionModel().getSelectedItem();
+            if (sel != null) showResourceModal(sel);
+        });
+
+        Button availBtn = new Button("Update Status / Capacity");
+        availBtn.setStyle(BTN_SECONDARY);
+        availBtn.setOnAction(e -> {
+            ResourceRow sel = table.getSelectionModel().getSelectedItem();
+            if (sel != null) showAvailabilityModal(sel);
+        });
+
+        Button verBtn = new Button("Verify");
+        verBtn.setStyle(BTN_PRIMARY);
+        verBtn.setOnAction(e -> {
+            ResourceRow sel = table.getSelectionModel().getSelectedItem();
+            if (sel != null) runAsync(() -> { api.verifyResource(sel.id.get(), "VERIFIED", "Verified by Authority"); refreshAllData(); });
+        });
+
+        Button rejBtn = new Button("Reject");
+        rejBtn.setStyle(BTN_DANGER);
+        rejBtn.setOnAction(e -> {
+            ResourceRow sel = table.getSelectionModel().getSelectedItem();
+            if (sel == null) return;
+            TextInputDialog dlg = new TextInputDialog("Failed verification check");
+            dlg.setTitle("Reject Resource");
+            dlg.setHeaderText("Reject " + sel.name.get() + "?");
+            dlg.setContentText("Reason:");
+            dlg.showAndWait().ifPresent(reason -> runAsync(() -> {
+                api.verifyResource(sel.id.get(), "REJECTED", reason);
+                refreshAllData();
+            }));
+        });
+
+        Button delBtn = new Button("Delete");
+        delBtn.setStyle(BTN_DANGER);
+        delBtn.setOnAction(e -> {
+            ResourceRow sel = table.getSelectionModel().getSelectedItem();
+            if (sel == null) return;
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "Permanently delete '" + sel.name.get() + "'?", ButtonType.OK, ButtonType.CANCEL);
+            confirm.showAndWait().ifPresent(bt -> {
+                if (bt == ButtonType.OK) runAsync(() -> { api.deleteResource(sel.id.get()); refreshAllData(); });
+            });
+        });
+
+        Button osmBtn = new Button("Import OSM Candidates");
+        osmBtn.setStyle(BTN_SECONDARY);
+        osmBtn.setOnAction(e -> runAsync(() -> {
+            String resp = api.importOsmResources(25.5788, 91.8933, 10.0);
+            Platform.runLater(() -> detailsArea.setText("OSM Import Result:\n" + resp));
+            refreshAllData();
+        }));
+
+        Button prioBtn = new Button("Response Priority Check");
+        prioBtn.setStyle(BTN_SECONDARY);
+        prioBtn.setOnAction(e -> {
+            ResourceRow sel = table.getSelectionModel().getSelectedItem();
+            double la = (sel != null && !sel.latitude.get().isEmpty()) ? Double.parseDouble(sel.latitude.get()) : 25.2702;
+            double lo = (sel != null && !sel.longitude.get().isEmpty()) ? Double.parseDouble(sel.longitude.get()) : 91.7323;
+            runAsync(() -> {
+                String resp = api.getResponsePriority(la, lo, 10.0);
+                Platform.runLater(() -> detailsArea.setText("Response Prioritisation:\n" + resp.substring(0, Math.min(resp.length(), 850))));
+            });
+        });
+
+        HBox actionBar = new HBox(8, createBtn, editBtn, availBtn, verBtn, rejBtn, delBtn, osmBtn, prioBtn);
+        HBox filterBar = new HBox(8, searchField, typeFilter, verFilter, availFilter, clearFiltersBtn);
+        VBox card = new VBox(10,
+                new Label("Emergency Resources & Shelters Administration") {{ setStyle("-fx-font-size:15px;-fx-font-weight:bold;"); }},
+                actionBar, filterBar, table, detailsArea);
         card.setStyle(CARD_STYLE);
         return card;
+    }
+
+    private void showResourceModal(ResourceRow existing) {
+        Dialog<ButtonType> dlg = new Dialog<>();
+        dlg.setTitle(existing == null ? "Create Resource / Add Shelter" : "Edit Resource: " + existing.name.get());
+        dlg.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+        GridPane g = new GridPane();
+        g.setHgap(10); g.setVgap(8); g.setPadding(new Insets(12));
+
+        TextField nameF = new TextField(existing == null ? "" : existing.name.get());
+        ComboBox<String> typeF = new ComboBox<>(FXCollections.observableArrayList(
+                "SHELTER", "HOSPITAL", "HEALTH_CENTRE", "AMBULANCE",
+                "RESCUE_TEAM", "FIRE_STATION", "POLICE_STATION", "RELIEF_CENTRE", "HEAVY_EQUIPMENT"
+        ));
+        typeF.setValue(existing == null ? "SHELTER" : existing.type.get());
+        TextField descF = new TextField(existing == null ? "" : existing.description.get());
+        TextField addrF = new TextField(existing == null ? "" : existing.address.get());
+        TextField stateF = new TextField(existing == null ? "Meghalaya" : existing.state.get());
+        TextField distF = new TextField(existing == null ? "East Khasi Hills" : existing.district.get());
+        TextField latF = new TextField(existing == null ? "25.5788" : existing.latitude.get());
+        TextField lonF = new TextField(existing == null ? "91.8933" : existing.longitude.get());
+        TextField phoneF = new TextField(existing == null ? "" : existing.contact.get());
+        CheckBox pubCb = new CheckBox("Public Contact"); pubCb.setSelected(true);
+        TextField capF = new TextField(existing == null ? "" : existing.capacity.get());
+        TextField occF = new TextField(existing == null ? "" : existing.occupancy.get());
+
+        g.addRow(0, new Label("Facility Name *:"), nameF, new Label("Type *:"), typeF);
+        g.addRow(1, new Label("State:"), stateF, new Label("District:"), distF);
+        g.addRow(2, new Label("Address:"), addrF, new Label("Description:"), descF);
+        g.addRow(3, new Label("Latitude *:"), latF, new Label("Longitude *:"), lonF);
+        g.addRow(4, new Label("Contact Phone:"), phoneF, new Label("Visibility:"), pubCb);
+        g.addRow(5, new Label("Capacity:"), capF, new Label("Current Occupancy:"), occF);
+        dlg.getDialogPane().setContent(g);
+
+        dlg.showAndWait().ifPresent(bt -> {
+            if (bt != ButtonType.OK) return;
+            try {
+                String n = nameF.getText().trim();
+                if (n.length() < 2) throw new IllegalArgumentException("Facility name must be at least 2 characters.");
+                double la = Double.parseDouble(latF.getText().trim());
+                double lo = Double.parseDouble(lonF.getText().trim());
+                if (la < -90 || la > 90 || lo < -180 || lo > 180) throw new IllegalArgumentException("Latitude/Longitude out of bounds.");
+                Integer cap = capF.getText().isBlank() ? null : Integer.parseInt(capF.getText().trim());
+                Integer occ = occF.getText().isBlank() ? null : Integer.parseInt(occF.getText().trim());
+                if (cap != null && occ != null && occ > cap) throw new IllegalArgumentException("Occupancy cannot exceed capacity.");
+
+                runAsync(() -> {
+                    if (existing == null) {
+                        api.createResourceFull(n, typeF.getValue(), descF.getText().trim(), addrF.getText().trim(),
+                                stateF.getText().trim(), distF.getText().trim(), la, lo, phoneF.getText().trim(),
+                                pubCb.isSelected(), cap, occ);
+                    } else {
+                        api.updateResource(existing.id.get(), n, typeF.getValue(), descF.getText().trim(), addrF.getText().trim(),
+                                stateF.getText().trim(), distF.getText().trim(), la, lo, phoneF.getText().trim(),
+                                pubCb.isSelected(), cap, occ);
+                    }
+                    refreshAllData();
+                });
+            } catch (Exception ex) {
+                new Alert(Alert.AlertType.ERROR, "Validation Error: " + ex.getMessage()).showAndWait();
+            }
+        });
+    }
+
+    private void showAvailabilityModal(ResourceRow sel) {
+        Dialog<ButtonType> dlg = new Dialog<>();
+        dlg.setTitle("Update Operational & Availability: " + sel.name.get());
+        dlg.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+        GridPane g = new GridPane();
+        g.setHgap(10); g.setVgap(8); g.setPadding(new Insets(12));
+        ComboBox<String> opF = new ComboBox<>(FXCollections.observableArrayList("OPERATIONAL", "TEMPORARILY_UNAVAILABLE", "CLOSED", "UNKNOWN"));
+        opF.setValue(sel.operational.get().isEmpty() ? "OPERATIONAL" : sel.operational.get());
+        ComboBox<String> avF = new ComboBox<>(FXCollections.observableArrayList("AVAILABLE", "LIMITED", "FULL", "UNAVAILABLE", "UNKNOWN"));
+        avF.setValue(sel.availability.get().isEmpty() ? "AVAILABLE" : sel.availability.get());
+        TextField capF = new TextField(sel.capacity.get());
+        TextField occF = new TextField(sel.occupancy.get());
+        TextField noteF = new TextField("Updated by Authority");
+        g.addRow(0, new Label("Operational:"), opF, new Label("Availability:"), avF);
+        g.addRow(1, new Label("Capacity:"), capF, new Label("Occupancy:"), occF);
+        g.addRow(2, new Label("Notes:"), noteF);
+        dlg.getDialogPane().setContent(g);
+
+        dlg.showAndWait().ifPresent(bt -> {
+            if (bt != ButtonType.OK) return;
+            try {
+                Integer cap = capF.getText().isBlank() ? null : Integer.parseInt(capF.getText().trim());
+                Integer occ = occF.getText().isBlank() ? null : Integer.parseInt(occF.getText().trim());
+                if (cap != null && occ != null && occ > cap) throw new IllegalArgumentException("Occupancy cannot exceed capacity.");
+                runAsync(() -> {
+                    api.updateResourceAvailability(sel.id.get(), opF.getValue(), avF.getValue(), cap, occ, noteF.getText().trim());
+                    refreshAllData();
+                });
+            } catch (Exception ex) {
+                new Alert(Alert.AlertType.ERROR, "Validation Error: " + ex.getMessage()).showAndWait();
+            }
+        });
     }
 
     // =========================================================
@@ -893,6 +1365,8 @@ public class GeoSenseAuthorityApp extends Application {
             kpiShelters.setText(ApiClient.extractJsonNumber(dash, "verified_resources"));
             incidentBadge.setText(String.valueOf(pendingInc));
             syncLabel.setText("Last sync: " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")));
+            livePill.setText("● LIVE");
+            livePill.setStyle("-fx-background-color: #10B981; -fx-text-fill: #0B1427; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
 
             if (!finalLatestRisk.isEmpty()) {
                 double score = Double.parseDouble(ApiClient.extractJsonNumber(finalLatestRisk, "risk_score"));
@@ -934,7 +1408,7 @@ public class GeoSenseAuthorityApp extends Application {
                 incidentRows.add(row);
                 if (i < 3) {
                     Label l = new Label("• " + row.category.get() + " (" + row.status.get() + ") — " + row.state.get());
-                    l.setStyle("-fx-font-size: 12px; -fx-text-fill: #334155;");
+                    l.setStyle("-fx-font-size: 12px; -fx-text-fill: #E2E8F0;");
                     recentIncidentsBox.getChildren().add(l);
                 }
             }
@@ -947,7 +1421,18 @@ public class GeoSenseAuthorityApp extends Application {
                         ApiClient.extractJsonString(o, "resource_type"),
                         ApiClient.extractJsonString(o, "verification_status"),
                         ApiClient.extractJsonString(o, "operational_status"),
-                        ApiClient.extractJsonString(o, "availability_status")
+                        ApiClient.extractJsonString(o, "availability_status"),
+                        ApiClient.extractJsonString(o, "state"),
+                        ApiClient.extractJsonString(o, "district"),
+                        ApiClient.extractJsonString(o, "address"),
+                        ApiClient.extractJsonNumber(o, "latitude"),
+                        ApiClient.extractJsonNumber(o, "longitude"),
+                        ApiClient.extractJsonString(o, "contact_number"),
+                        o.contains("\"capacity\":null") ? "" : ApiClient.extractJsonNumber(o, "capacity"),
+                        o.contains("\"current_occupancy\":null") ? "" : ApiClient.extractJsonNumber(o, "current_occupancy"),
+                        ApiClient.extractJsonString(o, "description"),
+                        ApiClient.extractJsonString(o, "updated_at"),
+                        ApiClient.extractJsonString(o, "source")
                 ));
             }
 
@@ -1127,8 +1612,8 @@ public class GeoSenseAuthorityApp extends Application {
 
     private VBox makeKpiCard(String title, Label valLbl, String accentHex, String sub) {
         Label t = new Label(title);
-        t.setStyle("-fx-text-fill: #64748B; -fx-font-size: 12px;");
-        valLbl.setStyle("-fx-text-fill: #0F172A; -fx-font-size: 26px; -fx-font-weight: bold;");
+        t.setStyle("-fx-text-fill: #9BAFC7; -fx-font-size: 12px;");
+        valLbl.setStyle("-fx-text-fill: #F3F7FC; -fx-font-size: 26px; -fx-font-weight: bold;");
         Label s = new Label(sub);
         s.setStyle("-fx-text-fill: " + accentHex + "; -fx-font-size: 11px;");
         VBox card = new VBox(4, t, valLbl, s);
@@ -1142,7 +1627,11 @@ public class GeoSenseAuthorityApp extends Application {
             try {
                 r.run();
             } catch (Exception ex) {
-                Platform.runLater(() -> syncLabel.setText("Err: " + ex.getMessage()));
+                Platform.runLater(() -> {
+                    syncLabel.setText("Err: " + ex.getMessage());
+                    livePill.setText("● OFFLINE");
+                    livePill.setStyle("-fx-background-color: #EF4444; -fx-text-fill: #FFFFFF; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 12;");
+                });
             }
         }).start();
     }
@@ -1163,10 +1652,19 @@ public class GeoSenseAuthorityApp extends Application {
 
     public static class ResourceRow {
         final SimpleStringProperty id, name, type, verification, operational, availability;
-        ResourceRow(String id, String name, String type, String verification, String operational, String availability) {
+        final SimpleStringProperty state, district, address, latitude, longitude, contact, capacity, occupancy, description, updatedAt, source;
+        ResourceRow(String id, String name, String type, String verification, String operational, String availability,
+                    String state, String district, String address, String latitude, String longitude, String contact,
+                    String capacity, String occupancy, String description, String updatedAt, String source) {
             this.id = new SimpleStringProperty(id); this.name = new SimpleStringProperty(name);
             this.type = new SimpleStringProperty(type); this.verification = new SimpleStringProperty(verification);
             this.operational = new SimpleStringProperty(operational); this.availability = new SimpleStringProperty(availability);
+            this.state = new SimpleStringProperty(state); this.district = new SimpleStringProperty(district);
+            this.address = new SimpleStringProperty(address); this.latitude = new SimpleStringProperty(latitude);
+            this.longitude = new SimpleStringProperty(longitude); this.contact = new SimpleStringProperty(contact);
+            this.capacity = new SimpleStringProperty(capacity); this.occupancy = new SimpleStringProperty(occupancy);
+            this.description = new SimpleStringProperty(description); this.updatedAt = new SimpleStringProperty(updatedAt);
+            this.source = new SimpleStringProperty(source);
         }
     }
 

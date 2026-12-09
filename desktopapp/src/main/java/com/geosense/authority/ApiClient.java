@@ -55,6 +55,8 @@ public class ApiClient {
 
         if ("POST".equalsIgnoreCase(method) || "PATCH".equalsIgnoreCase(method)) {
             builder.method(method.toUpperCase(), HttpRequest.BodyPublishers.ofString(jsonBody == null ? "{}" : jsonBody));
+        } else if ("DELETE".equalsIgnoreCase(method)) {
+            builder.DELETE();
         } else {
             builder.GET();
         }
@@ -122,21 +124,124 @@ public class ApiClient {
     }
 
     public String createResource(String name, String type, String state, double lat, double lon) throws Exception {
-        String body = String.format(
-                "{\"resource_name\":\"%s\",\"resource_type\":\"%s\",\"state\":\"%s\",\"latitude\":%f,\"longitude\":%f,\"is_public_contact\":true}",
-                escapeJson(name), escapeJson(type), escapeJson(state), lat, lon
-        );
-        return request("POST", "/resources?role=authority", body);
+        return createResourceFull(name, type, "", "", state, "", lat, lon, "", true, null, null);
     }
 
-    public String verifyResource(String resourceId, String verificationStatus) throws Exception {
+    public String createResourceFull(
+            String name, String type, String description, String address,
+            String state, String district, double lat, double lon,
+            String contactNumber, boolean isPublicContact, Integer capacity, Integer occupancy
+    ) throws Exception {
+        StringBuilder sb = new StringBuilder("{");
+        sb.append("\"resource_name\":\"").append(escapeJson(name)).append("\",");
+        sb.append("\"resource_type\":\"").append(escapeJson(type)).append("\",");
+        if (description != null && !description.isBlank()) sb.append("\"description\":\"").append(escapeJson(description)).append("\",");
+        if (address != null && !address.isBlank()) sb.append("\"address\":\"").append(escapeJson(address)).append("\",");
+        if (state != null && !state.isBlank()) sb.append("\"state\":\"").append(escapeJson(state)).append("\",");
+        if (district != null && !district.isBlank()) sb.append("\"district\":\"").append(escapeJson(district)).append("\",");
+        if (contactNumber != null && !contactNumber.isBlank()) sb.append("\"contact_number\":\"").append(escapeJson(contactNumber)).append("\",");
+        if (capacity != null) sb.append("\"capacity\":").append(capacity).append(",");
+        if (occupancy != null) sb.append("\"current_occupancy\":").append(occupancy).append(",");
+        sb.append("\"is_public_contact\":").append(isPublicContact).append(",");
+        sb.append(String.format(java.util.Locale.US, "\"latitude\":%f,\"longitude\":%f}", lat, lon));
+        return request("POST", "/resources?role=authority", sb.toString());
+    }
+
+    public String updateResource(
+            String resourceId, String name, String type, String description, String address,
+            String state, String district, double lat, double lon,
+            String contactNumber, boolean isPublicContact, Integer capacity, Integer occupancy
+    ) throws Exception {
+        StringBuilder sb = new StringBuilder("{");
+        sb.append("\"resource_name\":\"").append(escapeJson(name)).append("\",");
+        sb.append("\"resource_type\":\"").append(escapeJson(type)).append("\",");
+        if (description != null) sb.append("\"description\":\"").append(escapeJson(description)).append("\",");
+        if (address != null) sb.append("\"address\":\"").append(escapeJson(address)).append("\",");
+        if (state != null) sb.append("\"state\":\"").append(escapeJson(state)).append("\",");
+        if (district != null) sb.append("\"district\":\"").append(escapeJson(district)).append("\",");
+        if (contactNumber != null) sb.append("\"contact_number\":\"").append(escapeJson(contactNumber)).append("\",");
+        if (capacity != null) sb.append("\"capacity\":").append(capacity).append(",");
+        if (occupancy != null) sb.append("\"current_occupancy\":").append(occupancy).append(",");
+        sb.append("\"is_public_contact\":").append(isPublicContact).append(",");
+        sb.append(String.format(java.util.Locale.US, "\"latitude\":%f,\"longitude\":%f}", lat, lon));
+        return request("PATCH", "/resources/" + resourceId + "?role=authority", sb.toString());
+    }
+
+    public String updateResourceAvailability(
+            String resourceId, String operationalStatus, String availabilityStatus,
+            Integer capacity, Integer occupancy, String notes
+    ) throws Exception {
+        StringBuilder sb = new StringBuilder("{");
+        sb.append("\"operational_status\":\"").append(escapeJson(operationalStatus)).append("\",");
+        sb.append("\"availability_status\":\"").append(escapeJson(availabilityStatus)).append("\",");
+        if (capacity != null) sb.append("\"capacity\":").append(capacity).append(",");
+        if (occupancy != null) sb.append("\"current_occupancy\":").append(occupancy).append(",");
+        sb.append("\"notes\":\"").append(escapeJson(notes == null ? "" : notes)).append("\"}");
+        return request("PATCH", "/resources/" + resourceId + "/availability?role=authority", sb.toString());
+    }
+
+    public String deleteResource(String resourceId) throws Exception {
+        return request("DELETE", "/resources/" + resourceId + "?role=authority", null);
+    }
+
+    public String getResourceHistory(String resourceId) throws Exception {
+        return request("GET", "/resources/" + resourceId + "/history?role=authority", null);
+    }
+
+    public String importOsmResources(double lat, double lon, double radiusKm) throws Exception {
+        return request("POST", String.format(java.util.Locale.US, "/resources/import-osm?latitude=%f&longitude=%f&radius_km=%f&role=authority", lat, lon, radiusKm), "{}");
+    }
+
+    public String verifyResource(String resourceId, String verificationStatus, String notes) throws Exception {
         String op = "VERIFIED".equals(verificationStatus) ? "OPERATIONAL" : "CLOSED";
         String avail = "VERIFIED".equals(verificationStatus) ? "AVAILABLE" : "UNAVAILABLE";
         String body = String.format(
-                "{\"verification_status\":\"%s\",\"operational_status\":\"%s\",\"availability_status\":\"%s\"}",
-                verificationStatus, op, avail
+                "{\"verification_status\":\"%s\",\"operational_status\":\"%s\",\"availability_status\":\"%s\",\"notes\":\"%s\"}",
+                verificationStatus, op, avail, escapeJson(notes == null ? "" : notes)
         );
         return request("POST", "/resources/" + resourceId + "/verify?role=authority", body);
+    }
+
+    public String verifyResource(String resourceId, String verificationStatus) throws Exception {
+        return verifyResource(resourceId, verificationStatus, "Verified in Authority Command Center");
+    }
+
+    public String getSatelliteDetections() throws Exception {
+        return request("GET", "/satellite/detections", null);
+    }
+
+    public String searchSatelliteScenes(double lat, double lon, double radiusKm, double maxCloud) throws Exception {
+        String body = String.format(java.util.Locale.US, "{\"latitude\":%f,\"longitude\":%f,\"aoi_radius_km\":%f,\"max_cloud_cover\":%f}", lat, lon, radiusKm, maxCloud);
+        return request("POST", "/satellite/scenes/search", body);
+    }
+
+    public String analyzeSatelliteLocation(double lat, double lon, double radiusKm, double maxCloud, String sceneId) throws Exception {
+        String scenePart = (sceneId == null || sceneId.isBlank()) ? "" : ",\"scene_id\":\"" + escapeJson(sceneId) + "\"";
+        String body = String.format(java.util.Locale.US, "{\"latitude\":%f,\"longitude\":%f,\"aoi_radius_km\":%f,\"max_cloud_cover\":%f%s}", lat, lon, radiusKm, maxCloud, scenePart);
+        return request("POST", "/satellite/analyze-location", body);
+    }
+
+    public String getSusceptibilityInfo() throws Exception {
+        return request("GET", "/susceptibility/model/info", null);
+    }
+
+    public String analyzeSusceptibilityLocation(double lat, double lon, double radiusKm, double maxCloud, String sceneId) throws Exception {
+        String scenePart = (sceneId == null || sceneId.isBlank()) ? "" : ",\"scene_id\":\"" + escapeJson(sceneId) + "\"";
+        String body = String.format(java.util.Locale.US, "{\"latitude\":%f,\"longitude\":%f,\"aoi_radius_km\":%f,\"max_cloud_cover\":%f%s}", lat, lon, radiusKm, maxCloud, scenePart);
+        return request("POST", "/susceptibility/analyze-location", body);
+    }
+
+    public String getGisSummary() throws Exception {
+        return request("GET", "/gis/summary", null);
+    }
+
+    public String getWeatherCurrent(double lat, double lon) throws Exception {
+        return request("GET", String.format(java.util.Locale.US, "/weather/current?latitude=%f&longitude=%f", lat, lon), null);
+    }
+
+    public String cancelAlert(String alertId, String notes) throws Exception {
+        String body = String.format("{\"admin_notes\":\"%s\"}", escapeJson(notes));
+        return request("POST", "/alerts/" + alertId + "/cancel", body);
     }
 
     public String analyzeRisk(double lat, double lon, String locName, double elev, double slope) throws Exception {

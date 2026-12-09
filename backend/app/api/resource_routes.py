@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import APIRouter, Query, HTTPException, status
+from fastapi import APIRouter, Header, Query, HTTPException, status
 
 from app.schemas.resource_schema import (
     ResourceCreateRequest,
@@ -16,8 +16,30 @@ from app.schemas.resource_schema import (
 )
 from app.schemas.agent_schema import UserRole
 from app.services.resource_service import resource_service
+from app.services.auth_service import decode_access_token
 
 router = APIRouter(prefix="/resources", tags=["Phase 7 — Emergency Resource Management"])
+
+
+def _resolve_resource_identity(
+    authorization: Optional[str],
+    client_role: str,
+    client_actor_id: Optional[str] = None,
+) -> tuple[str, Optional[str]]:
+    if authorization and authorization.lower().startswith("bearer "):
+        payload = decode_access_token(authorization.split(" ", 1)[1].strip())
+        jwt_role = str(payload.get("role", "CITIZEN")).lower()
+        if jwt_role == "admin":
+            jwt_role = "authority"
+        if jwt_role not in {"citizen", "field_officer", "authority"}:
+            jwt_role = "citizen"
+        if client_role and client_role != jwt_role:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Role escalation denied: authenticated role is '{jwt_role}', not '{client_role}'.",
+            )
+        return jwt_role, payload.get("sub")
+    return client_role, client_actor_id
 
 
 @router.post("", response_model=ResourceResponse, status_code=status.HTTP_201_CREATED, summary="Register Emergency Resource")
@@ -25,9 +47,11 @@ async def create_resource(
     req: ResourceCreateRequest,
     role: UserRole = Query("field_officer"),
     actor_id: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
 ):
+    eff_role, eff_actor = _resolve_resource_identity(authorization, role, actor_id)
     try:
-        return ResourceResponse(**resource_service.create_resource(req.model_dump(), actor_role=role, actor_id=actor_id))
+        return ResourceResponse(**resource_service.create_resource(req.model_dump(), actor_role=eff_role, actor_id=eff_actor))
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
@@ -163,9 +187,11 @@ async def update_resource(
     req: ResourceUpdateRequest,
     role: UserRole = Query("authority"),
     actor_id: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
 ):
+    eff_role, eff_actor = _resolve_resource_identity(authorization, role, actor_id)
     try:
-        res = resource_service.update_resource(resource_id, req.model_dump(exclude_none=True), actor_role=role, actor_id=actor_id)
+        res = resource_service.update_resource(resource_id, req.model_dump(exclude_none=True), actor_role=eff_role, actor_id=eff_actor)
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
@@ -180,9 +206,11 @@ async def delete_resource(
     resource_id: str,
     role: UserRole = Query("authority"),
     actor_id: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
 ):
+    eff_role, eff_actor = _resolve_resource_identity(authorization, role, actor_id)
     try:
-        ok = resource_service.delete_resource(resource_id, actor_role=role, actor_id=actor_id)
+        ok = resource_service.delete_resource(resource_id, actor_role=eff_role, actor_id=eff_actor)
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     if not ok:
@@ -196,7 +224,9 @@ async def verify_resource(
     req: ResourceVerifyRequest,
     role: UserRole = Query("authority"),
     actor_id: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
 ):
+    eff_role, eff_actor = _resolve_resource_identity(authorization, role, actor_id)
     try:
         res = resource_service.verify_resource(
             resource_id=resource_id,
@@ -204,8 +234,8 @@ async def verify_resource(
             operational_status=req.operational_status,
             availability_status=req.availability_status,
             notes=req.notes,
-            actor_role=role,
-            actor_id=actor_id,
+            actor_role=eff_role,
+            actor_id=eff_actor,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
@@ -220,7 +250,9 @@ async def update_availability(
     req: ResourceAvailabilityUpdateRequest,
     role: UserRole = Query("authority"),
     actor_id: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
 ):
+    eff_role, eff_actor = _resolve_resource_identity(authorization, role, actor_id)
     try:
         res = resource_service.update_availability(
             resource_id=resource_id,
@@ -229,11 +261,13 @@ async def update_availability(
             capacity=req.capacity,
             current_occupancy=req.current_occupancy,
             notes=req.notes,
-            actor_role=role,
-            actor_id=actor_id,
+            actor_role=eff_role,
+            actor_id=eff_actor,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     if not res:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Resource '{resource_id}' not found.")
     return ResourceResponse(**res)

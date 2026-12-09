@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GeoSense Phase 4 — Unified Interactive GIS Dashboard</title>
+  <title>GeoSense — Unified Interactive GIS Dashboard</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -58,13 +58,13 @@
       </div>
     </div>
     <nav>
-      <a href="/">Phase 1: Detection</a>
-      <a href="/susceptibility-ui">Phase 2: Susceptibility</a>
-      <a href="/risk-ui">Phase 3: Dynamic Risk</a>
-      <a href="/gis-ui" class="active">Phase 4: GIS Map</a>
-      <a href="/xai-ui">Phase 5: XAI & Trends</a>
-      <a href="/agent-ui">Phase 6: AI Agent</a>
-      <a href="/resources-ui">Phase 7: Resources</a>
+      <a href="/">Satellite Detection</a>
+      <a href="/susceptibility-ui">Susceptibility</a>
+      <a href="/risk-ui">Dynamic Risk</a>
+      <a href="/gis-ui" class="active">GIS Map</a>
+      <a href="/xai-ui">XAI & Trends</a>
+      <a href="/agent-ui">AI Agent</a>
+      <a href="/resources-ui">Resources</a>
       <a href="/docs" target="_blank">Swagger API</a>
     </nav>
   </header>
@@ -130,7 +130,7 @@
         <div class="leg-row"><div class="swatch" style="background:var(--mod)"></div> MODERATE (25–49)</div>
         <div class="leg-row"><div class="swatch" style="background:var(--high)"></div> HIGH (50–74)</div>
         <div class="leg-row"><div class="swatch" style="background:var(--crit)"></div> CRITICAL (75–100)</div>
-        <div class="leg-row"><div class="swatch" style="background:#38bdf8"></div> Phase 1/2 Spatial Footprint</div>
+        <div class="leg-row"><div class="swatch" style="background:#38bdf8"></div> Spatial Footprint</div>
       </div>
     </div>
 
@@ -143,7 +143,7 @@
 
       <div>
         <div class="sec-title">Location / Feature Inspector</div>
-        <div id="inspector" class="kv">Click anywhere on the map or select a feature to inspect verified Phase 1–3 data.</div>
+        <div id="inspector" class="kv">Click anywhere on the map or select a feature to inspect verified data.</div>
       </div>
 
       <div>
@@ -195,8 +195,8 @@
       document.getElementById('summary-grid').innerHTML = `
         <div class="scard"><div class="val">${s.total_risk_assessments}</div><div class="lbl">Risk Locations</div></div>
         <div class="scard"><div class="val" style="color:var(--high)">${s.high_risk_locations + s.critical_risk_locations}</div><div class="lbl">High/Critical</div></div>
-        <div class="scard"><div class="val">${s.available_detection_features}</div><div class="lbl">Phase 1 Features</div></div>
-        <div class="scard"><div class="val">${s.available_susceptibility_analyses}</div><div class="lbl">Phase 2 Patches</div></div>
+        <div class="scard"><div class="val">${s.available_detection_features}</div><div class="lbl">Features</div></div>
+        <div class="scard"><div class="val">${s.available_susceptibility_analyses}</div><div class="lbl">Patches</div></div>
       `;
     }
 
@@ -318,8 +318,8 @@
         <div><strong>State:</strong> ${d.state || 'Outside NE India ADM1'}</div>
         <hr style="border-color:var(--border);margin:0.4rem 0;">
         <div><strong>Dynamic Risk:</strong> ${risk ? `${risk.risk_category} (${risk.risk_score}/100)` : 'Unavailable'}</div>
-        <div><strong>Susceptibility (Phase 2):</strong> ${susc ? `${susc.susceptibility_class} (${susc.susceptibility_score})` : 'Unavailable'}</div>
-        <div><strong>Satellite Detections (Phase 1):</strong> ${p1.length ? `${p1.length} feature(s)` : 'Unavailable'}</div>
+        <div><strong>Susceptibility:</strong> ${susc ? `${susc.susceptibility_class} (${susc.susceptibility_score})` : 'Unavailable'}</div>
+        <div><strong>Satellite Detections:</strong> ${p1.length ? `${p1.length} feature(s)` : 'Unavailable'}</div>
         <div><strong>Nearby Incidents (15 km):</strong> ${inc.length ? `${inc.length} report(s)` : 'None within 15 km'}</div>
         <div><strong>Proximity Exposure:</strong> <span style="font-size:0.74rem;color:var(--muted);">${expText}</span></div>
         <div><strong>Updated:</strong> ${risk?.timestamp || susc?.timestamp || 'N/A'}</div>

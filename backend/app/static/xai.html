@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GeoSense Phase 5 — Explainable AI (XAI) & Risk Trend Analysis</title>
+  <title>GeoSense — Explainable AI (XAI) & Risk Trend Analysis</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <style>
@@ -42,23 +42,23 @@
       <div style="width:32px;height:32px;background:linear-gradient(135deg,#8b5cf6,#38bdf8);border-radius:7px;display:flex;align-items:center;justify-content:center;font-weight:700;">G5</div>
       <div>
         <div style="font-weight:700;font-size:1.05rem;">GeoSense — Explainable AI & Risk Trends</div>
-        <div style="font-size:0.72rem;color:var(--muted);">Phase 5: Factor Attribution, Trend Analysis & Assessment Comparison</div>
+        <div style="font-size:0.72rem;color:var(--muted);">Factor Attribution, Trend Analysis & Assessment Comparison</div>
       </div>
     </div>
     <nav>
-      <a href="/">Phase 1: Detection</a>
-      <a href="/susceptibility-ui">Phase 2: Susceptibility</a>
-      <a href="/risk-ui">Phase 3: Dynamic Risk</a>
-      <a href="/gis-ui">Phase 4: GIS Map</a>
-      <a href="/xai-ui" class="active">Phase 5: XAI & Trends</a>
-      <a href="/agent-ui">Phase 6: AI Agent</a>
-      <a href="/resources-ui">Phase 7: Resources</a>
+      <a href="/">Satellite Detection</a>
+      <a href="/susceptibility-ui">Susceptibility</a>
+      <a href="/risk-ui">Dynamic Risk</a>
+      <a href="/gis-ui">GIS Map</a>
+      <a href="/xai-ui" class="active">XAI & Trends</a>
+      <a href="/agent-ui">AI Agent</a>
+      <a href="/resources-ui">Resources</a>
       <a href="/docs" target="_blank">Swagger API</a>
     </nav>
   </header>
 
   <div class="banner">
-    <strong>Scientific Transparency:</strong> Explanations directly reflect the Phase 3 weighted-rule risk engine using stored database records. The risk index is not a calibrated probability, and AWI is a rainfall proxy rather than measured soil moisture.
+    <strong>Scientific Transparency:</strong> Explanations directly reflect the weighted-rule risk engine using stored database records. The risk index is not a calibrated probability, and AWI is a rainfall proxy rather than measured soil moisture.
   </div>
 
   <main>
@@ -147,7 +147,7 @@
         if (expRes.ok) renderExplanation(await expRes.json());
         else document.getElementById('xai-summary').textContent = `Assessment '${assessId}' not found (HTTP ${expRes.status}).`;
       } else {
-        document.getElementById('xai-summary').textContent = 'No stored assessment found for this location. Run a Phase 3 assessment first.';
+        document.getElementById('xai-summary').textContent = 'No stored assessment found for this location. Run a assessment first.';
         document.getElementById('factor-tbody').innerHTML = '';
         if (contribChart) { contribChart.destroy(); contribChart = null; }
       }
