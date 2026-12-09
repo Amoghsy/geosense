@@ -146,6 +146,10 @@
       document.getElementById('mode-lbl').textContent = `Mode: ${h.active_execution_mode} | ADK Installed: ${h.google_adk_installed}`;
     });
 
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
     async function sendMessage() {
       const inp = document.getElementById('msg-input');
       const text = inp.value.trim();
@@ -153,7 +157,7 @@
       inp.value = '';
 
       const msgs = document.getElementById('messages');
-      msgs.innerHTML += `<div class="msg msg-user">${text}</div>`;
+      msgs.innerHTML += `<div class="msg msg-user">${escapeHtml(text)}</div>`;
       const loadingId = 'ld_' + Date.now();
       msgs.innerHTML += `<div id="${loadingId}" class="msg msg-ai" style="color:var(--muted);">Running GeoSense tools...</div>`;
       msgs.scrollTop = msgs.scrollHeight;
@@ -170,9 +174,12 @@
       };
 
       try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 25000);
         const res = await fetch('/agent/chat', {
-          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: ctrl.signal
         });
+        clearTimeout(timer);
         const d = await res.json();
         document.getElementById(loadingId).remove();
         if (!res.ok) throw new Error(d.detail || 'Agent request failed');
@@ -181,7 +188,7 @@
         let cards = '';
         if (d.structured_data?.risk_summary) {
           const rs = d.structured_data.risk_summary;
-          cards += `<div class="dcard"><strong>Risk:</strong> ${rs.risk_category} (${rs.risk_score}/100)<br>Completeness: ${Math.round(rs.completeness_score*100)}%</div>`;
+          cards += `<div class="dcard"><strong>Risk:</strong> ${escapeHtml(rs.risk_category)} (${rs.risk_score}/100)<br>Completeness: ${Math.round(rs.completeness_score*100)}%</div>`;
         }
         if (d.structured_data?.rainfall_summary) {
           const rf = d.structured_data.rainfall_summary;
@@ -190,19 +197,23 @@
         if (d.structured_data?.hotspots?.length) {
           cards += `<div class="dcard"><strong>Hotspots:</strong> ${d.structured_data.hotspots.length} elevated location(s)</div>`;
         }
-        const toolsHtml = (d.tools_used || []).map(t => `<span class="tool-badge">${t}</span>`).join('');
-        const srcHtml = (d.source_references || []).length ? `<div style="font-size:0.7rem;color:var(--muted);margin-top:0.35rem;">Sources: ${d.source_references.join(', ')}</div>` : '';
+        const toolsHtml = (d.tools_used || []).map(t => `<span class="tool-badge">${escapeHtml(t)}</span>`).join('');
+        const srcHtml = (d.source_references || []).length ? `<div style="font-size:0.7rem;color:var(--muted);margin-top:0.35rem;">Sources: ${escapeHtml(d.source_references.join(', '))}</div>` : '';
+        const tsList = Object.entries(d.timestamps || {}).map(([k, v]) => `${k}: ${v}`).join(' | ');
+        const tsHtml = tsList ? `<div style="font-size:0.68rem;color:var(--muted);margin-top:0.2rem;">Timestamps: ${escapeHtml(tsList)}</div>` : '';
+        const warnHtml = (d.warnings || []).length ? `<div style="font-size:0.7rem;color:#fde68a;margin-top:0.25rem;">Warnings: ${escapeHtml(d.warnings.join(' | '))}</div>` : '';
 
         msgs.innerHTML += `
           <div class="msg msg-ai">
-            <div>${d.reply}</div>
+            <div>${escapeHtml(d.reply)}</div>
             ${cards ? `<div class="card-grid">${cards}</div>` : ''}
             <div style="margin-top:0.4rem;">${toolsHtml}</div>
-            ${srcHtml}
+            ${srcHtml}${tsHtml}${warnHtml}
           </div>`;
       } catch (err) {
         const ld = document.getElementById(loadingId);
-        if (ld) ld.textContent = `Error: ${err.message}`;
+        const msgTxt = err.name === 'AbortError' ? 'Request timed out (25s). Please try again.' : err.message;
+        if (ld) ld.textContent = `Error: ${msgTxt}`;
       }
       msgs.scrollTop = msgs.scrollHeight;
     }

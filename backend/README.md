@@ -436,9 +436,10 @@ Phase 5 makes every Phase 3 risk assessment transparent, auditable, and trackabl
 Phase 6 implements a grounded **GeoSense Orchestrator Agent** that queries real Phases 1–5 services via callable backend tools, enforces role-based access (`citizen`, `field_officer`, `authority`), and retains session conversation context.
 
 ### Architecture & Execution Modes:
-- **Google ADK Integration (`app/agent/orchestrator.py`):** Configured with `google.adk.agents.Agent` and all 9 GeoSense backend tools (`app/agent/tools.py`) when `GEMINI_API_KEY` or `GOOGLE_API_KEY` is provided.
+- **Google ADK Integration (`app/agent/orchestrator.py`):** Configured with `google.adk.agents.Agent` and all 14 GeoSense backend tools (`app/agent/tools.py`) when `GEMINI_API_KEY` or `GOOGLE_API_KEY` is provided (`GEOSENSE_ENABLE_LIVE_ADK=true` enables bounded-timeout ADK synthesis with automatic fallback to `deterministic_tool_router_fallback` on timeout, rate limit, or malformed output).
 - **Grounded Deterministic Tool-Router:** Automatically active when no external LLM key is configured, routing natural-language queries and follow-up questions directly to real GeoSense services with zero fabricated data.
-- **Chat UI (`http://localhost:8000/agent-ui`):** Role selector, suggested questions, session memory, tool execution badges, and structured visual cards, linked directly from the Phase 4 GIS Map (`/gis-ui`).
+- **Safety, Guardrails & Role Controls:** Blocks prompt-injection / secret-exfiltration attempts and refuses autonomous evacuations, rescue dispatch, or alert publication (human approval required via Phase 9). When an `Authorization: Bearer <jwt>` token is supplied, roles and `user_id` are strictly derived from the verified JWT.
+- **Chat UI (`http://localhost:8000/agent-ui`):** Role selector, suggested questions, session memory, tool execution badges, source/timestamp/warning display, XSS-escaped rendering, and 25s timeout handling.
 
 ### Phase 6 Endpoints:
 - `GET /agent/health`

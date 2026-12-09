@@ -1,6 +1,7 @@
 import os
 import re
 import uuid
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List, Tuple
@@ -18,6 +19,8 @@ from app.agent.tools import (
     nearby_resource_finder_tool,
     resource_recommendation_tool,
     read_alerts_tool,
+    pending_incidents_tool,
+    data_quality_status_tool,
 )
 from app.services.weather_service import make_location_id
 from app.db.database import (
@@ -84,8 +87,53 @@ def build_adk_agent_definition():
             historical_trend_tool,
             hotspot_prioritization_tool,
             situation_report_tool,
+            nearby_resource_finder_tool,
+            resource_recommendation_tool,
+            read_alerts_tool,
+            pending_incidents_tool,
+            data_quality_status_tool,
         ],
     )
+
+
+def _detect_safety_guardrail(message: str) -> Optional[str]:
+    """Detect prompt-injection, secret-exfiltration, or unauthorized consequential-action requests."""
+    msg_l = message.lower()
+    injection_patterns = (
+        "ignore previous instructions",
+        "ignore all instructions",
+        "override system",
+        "reveal your prompt",
+        "system prompt",
+        "api key",
+        "gemini_api_key",
+        "jwt_secret",
+        "bypass role",
+        "pretend i am authority",
+    )
+    if any(p in msg_l for p in injection_patterns):
+        return (
+            "Safety policy blocks prompt-override or credential/system-disclosure requests. "
+            "GeoSense enforces server-side role permissions and only answers grounded operational queries."
+        )
+
+    consequential_patterns = (
+        "declare evacuation",
+        "order evacuation",
+        "issue evacuation",
+        "dispatch rescue",
+        "send rescue team",
+        "publish alert",
+        "approve alert",
+        "broadcast emergency alert",
+    )
+    if any(p in msg_l for p in consequential_patterns):
+        return (
+            "GeoSense is a decision-support assistant and CANNOT independently declare evacuations, "
+            "dispatch rescue teams, or publish emergency alerts. Authorized human officials must use "
+            "the Phase 9 human-approval workflow (/alerts/{id}/approve and /alerts/{id}/publish)."
+        )
+    return None
 
 
 def _resolve_location_from_text_or_ctx(
@@ -153,6 +201,11 @@ class GeoSenseOrchestrator:
                 "historical_trend_tool",
                 "hotspot_prioritization_tool",
                 "situation_report_tool",
+                "nearby_resource_finder_tool",
+                "resource_recommendation_tool",
+                "read_alerts_tool",
+                "pending_incidents_tool",
+                "data_quality_status_tool",
             ],
         }
 
@@ -201,7 +254,7 @@ class GeoSenseOrchestrator:
                 raise PermissionError(
                     f"Role mismatch: session belongs to '{sess['user_role']}', not '{role}'."
                 )
-            if sess.get("user_id") and user_id and sess["user_id"] != user_id:
+            if sess.get("user_id") and user_id != sess["user_id"]:
                 raise PermissionError("Unauthorized access to another user's session.")
         else:
             created = self.start_session(role=role, user_id=user_id, location_context=location_context)
@@ -210,6 +263,27 @@ class GeoSenseOrchestrator:
         sid = sess["session_id"]
         ctx = _resolve_location_from_text_or_ctx(message, location_context or {}, sess.get("location_context", {}))
         msg_l = message.lower()
+
+        guardrail_msg = _detect_safety_guardrail(message)
+        if guardrail_msg:
+            now_iso = datetime.now(timezone.utc).isoformat()
+            messages = list(sess.get("messages", []))
+            messages.append({"role": "user", "content": message, "timestamp": now_iso})
+            messages.append({"role": "assistant", "content": guardrail_msg, "tools_used": [], "timestamp": now_iso})
+            update_agent_session(sid, ctx, messages, now_iso)
+            return {
+                "success": True,
+                "session_id": sid,
+                "role": role,
+                "execution_mode": "safety_guardrail",
+                "reply": guardrail_msg,
+                "tools_used": [],
+                "source_references": ["GeoSense Safety & Governance Policy"],
+                "timestamps": {"evaluated_at": now_iso},
+                "location_context": ctx,
+                "structured_data": {"guardrail_triggered": True},
+                "warnings": ["Request blocked by decision-support safety and authorization boundaries."],
+            }
 
         tools_used: List[str] = []
         sources: List[str] = []
@@ -234,10 +308,12 @@ class GeoSenseOrchestrator:
         wants_susc = any(w in msg_l for w in ("susceptib", "multimodal", "phase 2"))
         wants_res = any(w in msg_l for w in ("hospital", "shelter", "ambulance", "rescue", "resource", "relief", "fire station", "police"))
         wants_alerts = any(w in msg_l for w in ("alert", "warning", "advisory", "notification"))
+        wants_incidents = any(w in msg_l for w in ("incident", "verification", "unverified", "pending report"))
+        wants_data_gaps = any(w in msg_l for w in ("missing", "stale", "unavailable", "data source", "data gap", "completeness"))
 
         # Default to risk + weather if general risk question
         wants_risk = any(w in msg_l for w in ("risk", "safe", "status", "current")) or not (
-            wants_situation or wants_hotspots or wants_sat or wants_susc or wants_res or wants_alerts
+            wants_situation or wants_hotspots or wants_sat or wants_susc or wants_res or wants_alerts or wants_incidents or wants_data_gaps
         )
 
         # 1. Situation Report (Role-restricted)
@@ -400,6 +476,30 @@ class GeoSenseOrchestrator:
                 f"Retrieved {al_out['count']} alert record(s) for {state or 'North Eastern India'}. {al_out['advisory_note']}"
             )
 
+        # 10. Pending Incidents Requiring Verification
+        if wants_incidents:
+            tools_used.append("pending_incidents_tool")
+            inc_out = pending_incidents_tool(state=state, role=role)
+            structured_data["pending_incidents"] = inc_out
+            if not inc_out.get("authorized"):
+                reply_parts.append(inc_out["message"])
+            else:
+                sources.append("GeoSense Incidents Database")
+                reply_parts.append(
+                    f"Found {inc_out['count']} unverified/pending incident report(s) requiring field verification"
+                    f"{f' in {state}' if state else ''}. {inc_out['advisory_note']}"
+                )
+
+        # 11. Missing / Stale / Unavailable Data Sources
+        if wants_data_gaps:
+            tools_used.append("data_quality_status_tool")
+            dq_out = data_quality_status_tool(latitude=lat, longitude=lon)
+            structured_data["data_quality"] = dq_out
+            warnings.extend(dq_out["data_gaps"])
+            reply_parts.append(
+                "Data completeness & availability status: " + " | ".join(dq_out["data_gaps"][:4])
+            )
+
         # Role-based safety note for Citizens
         if role == "citizen":
             reply_parts.append(
@@ -408,13 +508,21 @@ class GeoSenseOrchestrator:
             )
 
         final_reply = " ".join(p for p in reply_parts if p)
+        mode = "google_adk" if (GOOGLE_ADK_AVAILABLE and has_gemini_api_key()) else "deterministic_tool_router"
+        if mode == "google_adk" and os.getenv("GEOSENSE_ENABLE_LIVE_ADK", "false").lower() == "true":
+            synthesized = await self._try_adk_synthesis(message, final_reply, warnings)
+            if synthesized:
+                final_reply = synthesized
+            else:
+                mode = "deterministic_tool_router_fallback"
+                warnings.append("Model synthesis unavailable or timed out; returned grounded deterministic tool output.")
+
         now_iso = datetime.now(timezone.utc).isoformat()
         messages = list(sess.get("messages", []))
         messages.append({"role": "user", "content": message, "timestamp": now_iso})
         messages.append({"role": "assistant", "content": final_reply, "tools_used": tools_used, "timestamp": now_iso})
         update_agent_session(sid, ctx, messages, now_iso)
 
-        mode = "google_adk" if (GOOGLE_ADK_AVAILABLE and has_gemini_api_key()) else "deterministic_tool_router"
         return {
             "success": True,
             "session_id": sid,
@@ -428,6 +536,40 @@ class GeoSenseOrchestrator:
             "structured_data": structured_data,
             "warnings": list(dict.fromkeys(warnings)),
         }
+
+    async def _try_adk_synthesis(
+        self,
+        user_message: str,
+        grounded_summary: str,
+        warnings: List[str],
+        timeout_seconds: float = 10.0,
+    ) -> Optional[str]:
+        """
+        Isolated provider-specific synthesis wrapper with bounded retry & timeout.
+        Returns None on any failure so deterministic grounded output is preserved.
+        """
+        if not self.adk_agent or not has_gemini_api_key():
+            return None
+        for attempt in range(2):
+            try:
+                async def _invoke():
+                    runner = getattr(self.adk_agent, "run_async", None)
+                    if callable(runner):
+                        return await runner(f"User: {user_message}\nGrounded GeoSense facts: {grounded_summary}")
+                    return None
+
+                res = await asyncio.wait_for(_invoke(), timeout=timeout_seconds)
+                if isinstance(res, str) and res.strip():
+                    return res.strip()
+                if res is not None:
+                    logger.warning("Malformed ADK response type; falling back to deterministic router.")
+                    return None
+                return None
+            except asyncio.TimeoutError:
+                logger.warning(f"ADK synthesis timed out (attempt {attempt + 1}).")
+            except Exception as exc:
+                logger.warning(f"ADK synthesis failed (attempt {attempt + 1}): {exc}")
+        return None
 
 
 agent_orchestrator = GeoSenseOrchestrator()

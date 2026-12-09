@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 
@@ -195,6 +196,12 @@ def historical_trend_tool(
     end_date: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Retrieve Phase 5 historical risk and rainfall trends from stored assessments."""
+    for label, val in (("start_date", start_date), ("end_date", end_date)):
+        if val:
+            try:
+                datetime.fromisoformat(val.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError(f"Invalid ISO timestamp for {label}: '{val}'") from exc
     return risk_explanation_service.analyze_trends(
         location_id=location_id, start_date=start_date, end_date=end_date
     )
@@ -305,6 +312,9 @@ def nearby_resource_finder_tool(
     role: str = "citizen",
 ) -> Dict[str, Any]:
     """Retrieve verified nearby emergency resources (hospitals, shelters, ambulances, rescue teams)."""
+    validate_coordinates(latitude, longitude)
+    if not (0.2 <= radius_km <= 100.0):
+        raise ValueError("radius_km must be between 0.2 and 100.0 km.")
     from app.services.resource_service import resource_service
     return resource_service.search_nearby(
         latitude=latitude,
@@ -323,10 +333,82 @@ def resource_recommendation_tool(
     role: str = "citizen",
 ) -> Dict[str, Any]:
     """Provide transparent advisory recommendations of verified nearby emergency resources."""
+    validate_coordinates(latitude, longitude)
+    if not (0.2 <= radius_km <= 100.0):
+        raise ValueError("radius_km must be between 0.2 and 100.0 km.")
     from app.services.resource_service import resource_service
     return resource_service.recommend_resources(
         latitude=latitude, longitude=longitude, radius_km=radius_km, role=role
     )
+
+
+def pending_incidents_tool(
+    state: Optional[str] = None,
+    role: str = "field_officer",
+    limit: int = 15,
+) -> Dict[str, Any]:
+    """Retrieve unverified/pending incidents requiring field verification (restricted to Field Officers & Authorities)."""
+    if role == "citizen":
+        return {
+            "authorized": False,
+            "message": "Unverified incident inspection queues are restricted to Field Officers and Authorities.",
+        }
+    from app.db.database import get_db_connection
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            "SELECT id, reporter_type, status, latitude, longitude, description, region_id, created_at "
+            "FROM incidents WHERE LOWER(status) != 'verified' ORDER BY created_at DESC LIMIT ?",
+            (max(1, min(limit, 50)),),
+        ).fetchall()
+        items = [dict(r) for r in rows]
+        if state:
+            items = [i for i in items if state.lower() in str(i.get("region_id") or "").lower()]
+        return {
+            "authorized": True,
+            "count": len(items),
+            "incidents": items,
+            "advisory_note": "Unverified reports require field-officer inspection before confirmation.",
+        }
+    finally:
+        conn.close()
+
+
+def data_quality_status_tool(
+    latitude: Optional[float] = None,
+    longitude: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Report missing, stale, or unconfigured data sources across Phases 1-4."""
+    summary = gis_service.get_summary()
+    gaps: List[str] = ["District-level (ADM2) boundary polygons are not bundled (state ADM1 active)."]
+    if not os.getenv("NASA_GPM_API_URL"):
+        gaps.append("NASA GPM IMERG precipitation feed is not configured (provider_status: not_configured).")
+    if not os.getenv("IMD_WARNINGS_API_URL"):
+        gaps.append("IMD official warnings feed is not configured (provider_status: not_configured).")
+    if summary.get("available_detection_features", 0) == 0:
+        gaps.append("No georeferenced Phase 1 satellite detection footprints are currently stored.")
+    if summary.get("available_susceptibility_analyses", 0) == 0:
+        gaps.append("No Phase 2 multimodal susceptibility analyses are currently stored.")
+    if summary.get("emergency_resources", 0) == 0:
+        gaps.append("No verified emergency resources are currently registered.")
+
+    latest_risk = None
+    if latitude is not None and longitude is not None:
+        validate_coordinates(latitude, longitude)
+        latest_risk = get_latest_risk_by_location(make_location_id(latitude, longitude))
+        if latest_risk and latest_risk.get("missing_factors"):
+            gaps.append(
+                f"Latest risk assessment at ({latitude:.3f}, {longitude:.3f}) is missing factors: "
+                f"{', '.join(latest_risk['missing_factors'])}."
+            )
+        if latest_risk and (latest_risk.get("data_freshness") or {}).get("weather_is_stale"):
+            gaps.append("Latest weather observation for this location is marked STALE (> 3h).")
+
+    return {
+        "gis_summary": summary,
+        "data_gaps": gaps,
+        "latest_assessment_completeness": latest_risk.get("completeness_score") if latest_risk else None,
+    }
 
 
 def read_alerts_tool(
