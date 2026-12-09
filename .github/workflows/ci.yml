@@ -1,0 +1,49 @@
+name: GeoSense CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run fast mocked backend test suite
+        working-directory: backend
+        env:
+          SMS_PROVIDER: none
+          GEOSENSE_ENABLE_LIVE_ADK: "false"
+        run: |
+          pytest tests/test_evaluation_phase10.py tests/test_gis_api.py tests/test_resource_api.py tests/test_alerts_notifications_api.py -q
+
+  mobile-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install mobile dependencies & typecheck
+        working-directory: mobileapp/GeoSense
+        run: |
+          npm ci
+          npx tsc --noEmit
