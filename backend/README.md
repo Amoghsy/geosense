@@ -417,10 +417,10 @@ Phase 4 unifies Phases 1–3 into a spatial GIS layer management system and an i
 Phase 5 makes every Phase 3 risk assessment transparent, auditable, and trackable over time without fabricating historical records or forcing black-box attributions onto rule-based weights.
 
 ### Key Capabilities:
-- **Factor Attribution (`risk_explanation_service.py`):** Exposes each factor's raw input value, normalized score (`0–100`), configured weight, effective normalized weight, exact contribution points (`normalized_score × effective_weight`), source, timestamp, and freshness.
-- **Readable Natural-Language Explanations:** Generated directly from stored assessment values, distinguishing factors that increased vs reduced risk vs unavailable factors, and persisted in `risk_explanations` (`geosense.db`).
-- **Trend Analysis & Comparison:** Tracks historical risk scores, category transitions, and rainfall shifts from stored assessments, and compares any two assessments side-by-side.
-- **Interactive XAI Dashboard (`http://localhost:8000/xai-ui`):** Chart.js factor contribution bar chart, historical risk & rainfall line charts, and assessment comparison panel, directly linked from the Phase 4 GIS map (`/gis-ui`).
+- **Factor Attribution (`risk_explanation_service.py`):** Exposes each of the 6 factors' raw input value, unit, normalized score (`0–100`), configured weight, effective normalized weight, exact contribution points (`normalized_score × effective_weight`), plain-language interpretation, source, timestamp, and staleness flag. Unavailable factors are never zero-filled.
+- **Readable Explanations, Formula Version & Recommended Actions:** Generated directly from stored Phase 3 assessments (`formula_version: "phase3_weighted_fusion_v2_6factor"`), persisted in `risk_explanations` (`geosense.db`), and paired with category-appropriate `recommended_actions`. GeoSense is strictly a decision-support platform and does **not** independently authorize evacuations or dispatch rescue teams.
+- **Trend Analysis & Compatibility-Checked Comparison:** Tracks historical risk scores, category transitions, and rainfall shifts from stored assessments (`insufficient_history: true` when `< 2` records), and flags `compatibility_warning` + `change_causes` when comparing assessments with different available factor sets or weights.
+- **Interactive XAI Dashboard (`http://localhost:8000/xai-ui`):** Chart.js factor contribution bar chart (available factors only), historical risk & rainfall line charts, data-quality/freshness warnings, recommended actions, and assessment comparison panel, directly linked from `/gis-ui`.
 
 ### Phase 5 Endpoints:
 - `GET /risk/{assessment_id}/explanation`

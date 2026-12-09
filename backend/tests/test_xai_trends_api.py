@@ -139,3 +139,60 @@ def test_invalid_ids_handled_gracefully():
     assert tr_empty.status_code == 200
     assert tr_empty.json()["insufficient_history"] is True
     assert tr_empty.json()["assessment_count"] == 0
+
+
+def test_recommended_actions_units_interpretations_and_compatibility():
+    from app.services.risk_explanation_service import _recommended_actions, risk_explanation_service
+
+    # 1. Verify tailored recommended actions for every category + decision-support boundary
+    for cat in ("LOW", "MODERATE", "HIGH", "CRITICAL", "INSUFFICIENT_DATA"):
+        acts = _recommended_actions(cat, ["satellite_detection"], weather_is_stale=True)
+        joined = " ".join(acts).lower()
+        assert "decision-support" in joined or "does not independently authorize" in joined
+        assert "satellite_detection" in joined
+        assert "stale" in joined
+
+    # 2. Verify comparison compatibility warning when available factor sets differ
+    ref = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+    loc_id = "loc_test_xai_compat"
+    b = {
+        "location_id": loc_id, "latitude": 25.3, "longitude": 91.7,
+        "reference_time_utc": ref.isoformat(), "retrieved_at": ref.isoformat(),
+        "cached": False, "sources": ["Synthetic Fixture"],
+        "current": {"observation_time": ref.isoformat(), "is_stale": False},
+        "soil_moisture": {"available": True, "soil_moisture_m3_m3": 0.30, "observation_time": ref.isoformat(), "source": "Fixture"},
+        "observed_hourly": {ref - timedelta(hours=i): 2.0 for i in range(24)},
+        "forecast_hourly": {ref + timedelta(hours=i + 1): 1.0 for i in range(24)},
+        "warnings": [],
+    }
+    rain = analyze_rainfall(b, persist=False)
+    a_no_terrain = compute_dynamic_risk(25.3, 91.7, loc_id, "Compat Test", b, rain, elevation_m=None, slope_deg=None, persist=True)
+    a_with_terrain = compute_dynamic_risk(25.3, 91.7, loc_id, "Compat Test", b, rain, elevation_m=1500.0, slope_deg=30.0, persist=True)
+
+    exp_res = client.get(f"/risk/{a_with_terrain['assessment_id']}/explanation").json()
+    assert exp_res["formula_version"] == "phase3_weighted_fusion_v2_6factor"
+    assert len(exp_res["recommended_actions"]) >= 2
+    for fc in exp_res["factor_contributions"]:
+        assert fc["unit"] is not None
+        assert fc["interpretation"] is not None
+        if fc["availability_status"] == "unavailable":
+            assert fc["raw_value"] is None
+            assert fc["normalized_score"] is None
+            assert fc["contribution_points"] is None
+
+    cmp_res = risk_explanation_service.compare_assessments(
+        loc_id, a_no_terrain["assessment_id"], a_with_terrain["assessment_id"]
+    )
+    assert cmp_res is not None
+    assert cmp_res["compatibility_warning"] is not None
+    assert "factor_availability_change" in cmp_res["change_causes"]
+
+
+def test_xai_ui_serves_chartjs_and_panels():
+    ui = client.get("/xai-ui")
+    assert ui.status_code == 200
+    assert "Chart" in ui.text
+    assert "contrib-chart" in ui.text
+    assert "trend-chart" in ui.text
+    assert "xai-actions" in ui.text
+    assert "xai-quality" in ui.text

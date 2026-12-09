@@ -118,6 +118,7 @@ class RiskHotspotsResponse(BaseModel):
 class FactorContributionDetail(BaseModel):
     factor_key: str
     factor_label: str
+    unit: Optional[str] = None
     availability_status: str
     status_label: str
     direction: str
@@ -126,6 +127,7 @@ class FactorContributionDetail(BaseModel):
     configured_weight: float
     effective_weight: float
     contribution_points: Optional[float] = None
+    interpretation: Optional[str] = None
     data_source: Optional[str] = None
     data_timestamp: Optional[str] = None
     is_stale: Optional[bool] = None
@@ -138,6 +140,7 @@ class DetailedRiskExplanationResponse(BaseModel):
     risk_score: Optional[float] = None
     risk_category: str
     is_calibrated_probability: bool = False
+    formula_version: str = "phase3_weighted_fusion_v2_6factor"
     completeness_score: float
     increasing_factors: List[str]
     reducing_factors: List[str]
@@ -146,6 +149,7 @@ class DetailedRiskExplanationResponse(BaseModel):
     missing_factors: List[str]
     data_freshness: Dict[str, Any]
     explanation: str
+    recommended_actions: List[str] = Field(default_factory=list)
     scientific_disclaimer: str
     assessment_time: str
 
@@ -178,4 +182,6 @@ class RiskComparisonResponse(BaseModel):
     category_changed: bool
     factor_deltas: List[Dict[str, Any]]
     rainfall_deltas: Dict[str, Optional[float]]
+    compatibility_warning: Optional[str] = None
+    change_causes: List[str] = Field(default_factory=list)
     comparison_explanation: str

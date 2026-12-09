@@ -79,13 +79,17 @@
     <div class="grid2">
       <!-- Panel A: Risk Explanation & Factor Table -->
       <div class="panel">
-        <div class="ptitle">Risk Explanation & Factor Contributions</div>
+        <div class="ptitle">Risk Explanation &amp; Factor Contributions</div>
         <div id="xai-summary" class="box">Load a location or assessment ID to inspect its explanation.</div>
+        <div id="xai-quality" class="box" style="display:none;border-color:rgba(245,158,11,0.45);background:rgba(245,158,11,0.08);"></div>
         <canvas id="contrib-chart" height="170"></canvas>
-        <table>
-          <thead><tr><th>Factor</th><th>Status</th><th>Score</th><th>Eff. Wt</th><th>Pts</th></tr></thead>
-          <tbody id="factor-tbody"></tbody>
-        </table>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>Factor &amp; Interpretation</th><th>Unit</th><th>Status</th><th>Score</th><th>Eff. Wt</th><th>Pts</th><th>Source &amp; Freshness</th></tr></thead>
+            <tbody id="factor-tbody"></tbody>
+          </table>
+        </div>
+        <div id="xai-actions" class="box" style="display:none;"></div>
       </div>
 
       <!-- Panel B: Historical Risk & Rainfall Trends -->
@@ -120,19 +124,32 @@
       const locId = document.getElementById('loc-id').value.trim();
       let assessId = document.getElementById('assess-id').value.trim();
 
+      document.getElementById('xai-summary').textContent = 'Loading XAI explanation...';
+      document.getElementById('xai-quality').style.display = 'none';
+      document.getElementById('xai-actions').style.display = 'none';
+      document.getElementById('trend-msg').textContent = 'Loading historical trends...';
+
       if (!assessId && locId) {
-        const latestRes = await fetch(`/risk/${encodeURIComponent(locId)}`);
-        if (latestRes.ok) {
-          const latest = await latestRes.json();
-          assessId = latest.assessment_id;
-          document.getElementById('assess-id').value = assessId;
+        try {
+          const latestRes = await fetch(`/risk/${encodeURIComponent(locId)}`);
+          if (latestRes.ok) {
+            const latest = await latestRes.json();
+            assessId = latest.assessment_id;
+            document.getElementById('assess-id').value = assessId;
+          }
+        } catch (err) {
+          document.getElementById('xai-summary').textContent = `Error fetching latest assessment: ${err}`;
         }
       }
 
       if (assessId) {
         const expRes = await fetch(`/risk/${encodeURIComponent(assessId)}/explanation`);
         if (expRes.ok) renderExplanation(await expRes.json());
-        else document.getElementById('xai-summary').textContent = `Assessment '${assessId}' not found.`;
+        else document.getElementById('xai-summary').textContent = `Assessment '${assessId}' not found (HTTP ${expRes.status}).`;
+      } else {
+        document.getElementById('xai-summary').textContent = 'No stored assessment found for this location. Run a Phase 3 assessment first.';
+        document.getElementById('factor-tbody').innerHTML = '';
+        if (contribChart) { contribChart.destroy(); contribChart = null; }
       }
 
       if (locId) {
@@ -145,39 +162,64 @@
         }
         const trRes = await fetch(url);
         if (trRes.ok) renderTrends(await trRes.json());
+        else document.getElementById('trend-msg').textContent = `Failed to load trends (HTTP ${trRes.status}).`;
       }
     }
 
     function renderExplanation(d) {
       document.getElementById('xai-summary').innerHTML = `
-        <div><strong>Category:</strong> <span class="cat-${d.risk_category}">${d.risk_category}</span> (${d.risk_score ?? 'N/A'}/100) | <strong>Completeness:</strong> ${Math.round(d.completeness_score*100)}%</div>
+        <div><strong>Category:</strong> <span class="cat-${d.risk_category}">${d.risk_category}</span> (${d.risk_score ?? 'N/A'}/100) | <strong>Completeness:</strong> ${Math.round(d.completeness_score*100)}% | <strong>Formula:</strong> <code>${d.formula_version || 'phase3'}</code></div>
         <div style="margin-top:0.4rem;">${d.explanation}</div>
         <div style="margin-top:0.4rem;font-size:0.74rem;color:var(--muted);"><strong>Timestamp:</strong> ${d.assessment_time}</div>
       `;
 
+      const qWarnings = [];
+      if (d.unavailable_factors && d.unavailable_factors.length) {
+        qWarnings.push(`Missing/Excluded factors: ${d.unavailable_factors.join(', ')}`);
+      }
+      if (d.data_freshness && d.data_freshness.weather_is_stale) {
+        qWarnings.push('Weather observations are marked STALE (> 3 hours old).');
+      }
+      const qBox = document.getElementById('xai-quality');
+      if (qWarnings.length) {
+        qBox.innerHTML = `<strong>Data Quality &amp; Freshness Warnings:</strong><br>${qWarnings.map(w => '• ' + w).join('<br>')}`;
+        qBox.style.display = 'block';
+      } else {
+        qBox.style.display = 'none';
+      }
+
       const tbody = document.getElementById('factor-tbody');
       tbody.innerHTML = d.factor_contributions.map(f => `
         <tr>
-          <td>${f.factor_label}</td>
+          <td><strong>${f.factor_label}</strong><div style="font-size:0.7rem;color:var(--muted);">${f.interpretation || ''}</div></td>
+          <td>${f.unit || '—'}</td>
           <td>${f.status_label}</td>
           <td>${f.normalized_score ?? '—'}</td>
           <td>${(f.effective_weight * 100).toFixed(1)}%</td>
           <td><strong>${f.contribution_points ?? '—'}</strong></td>
+          <td style="font-size:0.7rem;color:var(--muted);">${f.data_source || 'Unavailable'}<br>${f.data_timestamp ? f.data_timestamp.slice(0, 16) : ''}${f.is_stale ? ' (STALE)' : ''}</td>
         </tr>
       `).join('');
 
+      const actBox = document.getElementById('xai-actions');
+      if (d.recommended_actions && d.recommended_actions.length) {
+        actBox.innerHTML = `<strong>Recommended Monitoring &amp; Assessment Actions (Decision-Support Only):</strong><ul style="margin:0.35rem 0 0 1.2rem;">${d.recommended_actions.map(a => `<li>${a}</li>`).join('')}</ul>`;
+        actBox.style.display = 'block';
+      }
+
+      const availFactors = d.factor_contributions.filter(f => f.availability_status === 'available');
       if (contribChart) contribChart.destroy();
       contribChart = new Chart(document.getElementById('contrib-chart'), {
         type: 'bar',
         data: {
-          labels: d.factor_contributions.map(f => f.factor_key),
+          labels: availFactors.map(f => f.factor_label),
           datasets: [{
-            label: 'Contribution Points to Risk Index',
-            data: d.factor_contributions.map(f => f.contribution_points || 0),
-            backgroundColor: '#38bdf8'
+            label: 'Contribution Points to Heuristic Risk Index (Available Factors Only)',
+            data: availFactors.map(f => f.contribution_points || 0),
+            backgroundColor: availFactors.map(f => f.direction === 'increased_risk' ? '#f97316' : '#10b981')
           }]
         },
-        options: { plugins: { legend: { labels: { color: '#f8fafc' } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
+        options: { plugins: { legend: { labels: { color: '#f8fafc' } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { beginAtZero: true, ticks: { color: '#94a3b8' } } } }
       });
     }
 
@@ -237,7 +279,8 @@
       box.style.display = 'block';
       box.innerHTML = `
         <div><strong>Comparison:</strong> ${d.comparison_explanation}</div>
-        <div style="margin-top:0.4rem;font-size:0.76rem;color:var(--muted);">24h Observed Delta: ${d.rainfall_deltas.observed_24h_delta_mm ?? 'N/A'} mm | 24h Forecast Delta: ${d.rainfall_deltas.forecast_24h_delta_mm ?? 'N/A'} mm</div>
+        ${d.compatibility_warning ? `<div style="margin-top:0.35rem;color:#fde68a;"><strong>Compatibility Note:</strong> ${d.compatibility_warning}</div>` : ''}
+        <div style="margin-top:0.4rem;font-size:0.76rem;color:var(--muted);">24h Observed Delta: ${d.rainfall_deltas.observed_24h_delta_mm ?? 'N/A'} mm | 24h Forecast Delta: ${d.rainfall_deltas.forecast_24h_delta_mm ?? 'N/A'} mm | Causes: ${(d.change_causes || []).join(', ') || 'None'}</div>
       `;
     });
 
