@@ -1,20 +1,23 @@
 import os
 import uuid
 import json
+import asyncio
 import logging
 from datetime import datetime, timezone
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from fastapi import UploadFile
 
 from app.ml.preprocessing import preprocess_satellite_image, SatelliteValidationError
 from app.ml.inference import run_landslide_inference
 from app.ml.postprocessing import postprocess_landslide_detection
 from app.ml.model_loader import get_model_manager
+from app.services.stac_service import stac_service, compute_wgs84_bounds
 from app.schemas.satellite_schema import (
     DetectionResponse,
     DetectionStats,
     GeospatialMetadata,
-    DetectionFiles
+    DetectionFiles,
+    SceneMetadata,
 )
 
 logger = logging.getLogger("geosense.satellite_service")
@@ -36,13 +39,9 @@ class SatelliteService:
         """
         Process uploaded satellite imagery:
         1. Save upload
-        2. Preprocess multispectral bands & validate
-        3. Execute Prithvi ViT inference (single patch or tiled)
-        4. Postprocess masks, compute stats, and generate visual artifacts
-        5. Persist metadata to structured folder and return API response
+        2. Preprocess, run Prithvi inference, postprocess, and persist metadata
         """
         result_id = uuid.uuid4().hex[:12]
-        detection_id = result_id
 
         original_ext = os.path.splitext(file.filename or "")[1].lower()
         if not original_ext:
@@ -51,7 +50,6 @@ class SatelliteService:
         upload_filename = f"{result_id}_{file.filename}"
         upload_path = os.path.join(self.uploads_dir, upload_filename)
 
-        # 1. Save uploaded file to disk
         try:
             contents = await file.read()
             if len(contents) == 0:
@@ -64,24 +62,56 @@ class SatelliteService:
                 raise
             raise RuntimeError(f"Failed to save uploaded file: {str(e)}")
 
-        # 2. Preprocess satellite imagery
-        try:
-            preprocessed = preprocess_satellite_image(upload_path)
-        except Exception:
-            raise
+        return await self.detect_from_file_path(upload_path, result_id=result_id)
 
-        # 3. Run actual Prithvi inference
-        inference_out = run_landslide_inference(preprocessed)
+    async def analyze_location(
+        self,
+        latitude: float,
+        longitude: float,
+        aoi_radius_km: float = 2.0,
+        scene_id: Optional[str] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        max_cloud_cover: float = 30.0,
+    ) -> DetectionResponse:
+        """
+        End-to-end location-based Phase 1 pipeline:
+        Retrieve real Sentinel-2 L2A 6-band AOI GeoTIFF -> Preprocess -> Prithvi Inference -> Georeferenced Output.
+        """
+        tif_path, scene_meta, _ = await stac_service.fetch_scene_aoi_geotiff(
+            latitude=latitude,
+            longitude=longitude,
+            aoi_radius_km=aoi_radius_km,
+            scene_id=scene_id,
+            start_date=start_date,
+            end_date=end_date,
+            max_cloud_cover=max_cloud_cover,
+        )
+        return await self.detect_from_file_path(tif_path, scene_metadata=scene_meta)
 
-        # 4. Postprocess segmentation masks and create artifacts
-        post_out = postprocess_landslide_detection(
-            preprocessed=preprocessed,
-            inference=inference_out,
-            result_id=result_id,
-            results_dir=self.results_dir
+    async def detect_from_file_path(
+        self,
+        file_path: str,
+        result_id: Optional[str] = None,
+        scene_metadata: Optional[SceneMetadata] = None,
+    ) -> DetectionResponse:
+        """
+        Run preprocessing, Prithvi inference, and postprocessing on a local 6-band or 14-band satellite file
+        without blocking the FastAPI event loop.
+        """
+        result_id = result_id or uuid.uuid4().hex[:12]
+        detection_id = result_id
+
+        preprocessed = await asyncio.to_thread(preprocess_satellite_image, file_path)
+        inference_out = await asyncio.to_thread(run_landslide_inference, preprocessed)
+        post_out = await asyncio.to_thread(
+            postprocess_landslide_detection,
+            preprocessed,
+            inference_out,
+            result_id,
+            self.results_dir,
         )
 
-        # 5. Build file URLs / routes
         original_url = f"/detect/{result_id}/original"
         mask_url = f"/detect/{result_id}/mask"
         overlay_url = f"/detect/{result_id}/overlay"
@@ -95,15 +125,20 @@ class SatelliteService:
             total_pixels=post_out.total_pixels,
             landslide_pixels=post_out.landslide_pixels,
             total_valid_pixels=post_out.total_valid_pixels,
-            nodata_pixels=post_out.nodata_pixels
+            nodata_pixels=post_out.nodata_pixels,
         )
 
+        wgs84_bounds = compute_wgs84_bounds(
+            post_out.geospatial_metadata.get("crs"),
+            post_out.geospatial_metadata.get("bounds"),
+        )
         geospatial_meta = GeospatialMetadata(
             has_georeference=post_out.geospatial_metadata["has_georeference"],
             crs=post_out.geospatial_metadata["crs"],
             bounds=post_out.geospatial_metadata["bounds"],
+            wgs84_bounds=wgs84_bounds,
             affine_transform=post_out.geospatial_metadata["affine_transform"],
-            image_dimensions=post_out.image_dimensions
+            image_dimensions=post_out.image_dimensions,
         )
 
         detection_files = DetectionFiles(
@@ -111,7 +146,7 @@ class SatelliteService:
             segmentation_mask=mask_url,
             overlay=overlay_url,
             georeferenced_mask_tif=georef_url,
-            result_json=result_json_url
+            result_json=result_json_url,
         )
 
         manager = get_model_manager()
@@ -129,10 +164,10 @@ class SatelliteService:
             detection=detection_stats,
             geospatial=geospatial_meta,
             files=detection_files,
-            processing_time_seconds=total_time
+            processing_time_seconds=total_time,
+            scene_metadata=scene_metadata,
         )
 
-        # 6. Save metadata JSON in structured detection directory and root results directory
         structured_meta_path = os.path.join(post_out.detection_dir, "result.json")
         legacy_meta_path = os.path.join(self.results_dir, f"meta_{result_id}.json")
         data_to_save = response.model_dump()
@@ -142,6 +177,22 @@ class SatelliteService:
             json.dump(data_to_save, f, indent=2)
 
         return response
+
+    def list_detections(self, limit: int = 20) -> List[Dict[str, Any]]:
+        """List recent Phase 1 detection runs sorted by timestamp descending."""
+        detections_dir = os.path.join(self.results_dir, "detections")
+        items: List[Dict[str, Any]] = []
+        if os.path.isdir(detections_dir):
+            for entry in os.listdir(detections_dir):
+                res_file = os.path.join(detections_dir, entry, "result.json")
+                if os.path.isfile(res_file):
+                    try:
+                        with open(res_file, "r", encoding="utf-8") as f:
+                            items.append(json.load(f))
+                    except Exception:
+                        pass
+        items.sort(key=lambda d: d.get("timestamp") or "", reverse=True)
+        return items[:limit]
 
     def get_result_metadata(self, result_id: str) -> Optional[Dict[str, Any]]:
         """Retrieve stored analysis metadata by result_id / detection_id."""

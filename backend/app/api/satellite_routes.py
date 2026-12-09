@@ -1,17 +1,33 @@
 import os
-from typing import Dict, Any
-from fastapi import APIRouter, UploadFile, File, HTTPException, status
+import time
+import uuid
+import logging
+from typing import Dict, Any, Optional
+from fastapi import APIRouter, UploadFile, File, HTTPException, Query, status
 from fastapi.responses import FileResponse, JSONResponse
 
 from app.schemas.satellite_schema import (
     HealthResponse,
     ModelStatusResponse,
     DetectionResponse,
+    DetectionHistoryResponse,
+    SceneSearchRequest,
+    SceneSearchResponse,
+    SceneValidationResponse,
+    LocationAnalysisRequest,
     ErrorResponse
 )
 from app.ml.model_loader import get_model_manager, ModelLoadingError
-from app.ml.preprocessing import SatelliteValidationError
+from app.ml.preprocessing import SatelliteValidationError, PRITHVI_BANDS
 from app.services.satellite_service import satellite_service
+from app.services.stac_service import (
+    stac_service,
+    StacServiceError,
+    StacUnavailableError,
+    NoSuitableSceneError,
+)
+
+logger = logging.getLogger("geosense.satellite_routes")
 
 router = APIRouter()
 
@@ -201,6 +217,152 @@ async def get_geotiff_mask(detection_id: str):
         media_type="image/tiff",
         filename=f"georeferenced_mask_{detection_id}.tif"
     )
+
+
+# ==========================================
+# Location-Based STAC Satellite Endpoints
+# ==========================================
+
+@router.post(
+    "/satellite/scenes/search",
+    response_model=SceneSearchResponse,
+    tags=["Location-Based Satellite Imagery"],
+    summary="Search Sentinel-2 L2A Scenes for a Location",
+    description="Queries Microsoft Planetary Computer STAC for Sentinel-2 L2A scenes intersecting the selected AOI and ranks them by band compatibility, coverage, cloud cover, and recency."
+)
+async def search_satellite_scenes(req: SceneSearchRequest):
+    req_id = uuid.uuid4().hex[:8]
+    t0 = time.perf_counter()
+    try:
+        aoi_bbox, scenes = await stac_service.search_scenes(
+            latitude=req.latitude,
+            longitude=req.longitude,
+            aoi_radius_km=req.aoi_radius_km,
+            start_date=req.start_date,
+            end_date=req.end_date,
+            max_cloud_cover=req.max_cloud_cover,
+            limit=req.limit,
+        )
+        logger.info(
+            f"[req={req_id}] Scene search lat={req.latitude}, lon={req.longitude}, count={len(scenes)}, duration={time.perf_counter()-t0:.2f}s"
+        )
+        msg = None if scenes else "No Sentinel-2 L2A scenes matched the requested location, date range, and cloud cover."
+        return SceneSearchResponse(
+            success=True,
+            provider="Microsoft Planetary Computer",
+            collection="sentinel-2-l2a",
+            aoi_bbox=aoi_bbox,
+            count=len(scenes),
+            scenes=scenes,
+            message=msg,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except StacUnavailableError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+    except StacServiceError as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
+
+
+@router.get(
+    "/satellite/scenes/{scene_id}",
+    response_model=SceneValidationResponse,
+    tags=["Location-Based Satellite Imagery"],
+    summary="Validate Sentinel-2 L2A Scene Compatibility for Prithvi",
+)
+async def validate_satellite_scene(
+    scene_id: str,
+    latitude: Optional[float] = Query(None, ge=-90.0, le=90.0),
+    longitude: Optional[float] = Query(None, ge=-180.0, le=180.0),
+    aoi_radius_km: float = Query(2.0, ge=0.5, le=10.0),
+):
+    try:
+        scene, asset_mapping = await stac_service.validate_scene(
+            scene_id=scene_id,
+            latitude=latitude,
+            longitude=longitude,
+            aoi_radius_km=aoi_radius_km,
+        )
+        notes = (
+            "Scene contains all 6 Prithvi bands (B02, B03, B04, B08, B11, B12) and sufficient AOI coverage."
+            if scene.is_compatible
+            else f"Scene incompatible: missing_bands={scene.missing_required_bands}, coverage={scene.aoi_coverage_ratio}."
+        )
+        return SceneValidationResponse(
+            success=True,
+            scene=scene,
+            required_bands=PRITHVI_BANDS,
+            asset_mapping=asset_mapping,
+            notes=notes,
+        )
+    except NoSuitableSceneError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except StacUnavailableError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+    except StacServiceError as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
+
+
+@router.post(
+    "/satellite/analyze-location",
+    response_model=DetectionResponse,
+    tags=["Location-Based Satellite Imagery"],
+    summary="Fetch Real Sentinel-2 L2A AOI & Run Prithvi Landslide Detection",
+)
+async def analyze_location_satellite(req: LocationAnalysisRequest):
+    req_id = uuid.uuid4().hex[:8]
+    t0 = time.perf_counter()
+    try:
+        result = await satellite_service.analyze_location(
+            latitude=req.latitude,
+            longitude=req.longitude,
+            aoi_radius_km=req.aoi_radius_km,
+            scene_id=req.scene_id,
+            start_date=req.start_date,
+            end_date=req.end_date,
+            max_cloud_cover=req.max_cloud_cover,
+        )
+        logger.info(
+            f"[req={req_id}] Location analysis completed id={result.detection_id} scene={result.scene_metadata.scene_id if result.scene_metadata else 'auto'} total_s={time.perf_counter()-t0:.2f}s"
+        )
+        return result
+    except (ValueError, SatelliteValidationError) as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"success": False, "error": "Invalid Location or Satellite Data", "message": str(e)},
+        )
+    except NoSuitableSceneError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"success": False, "error": "No Suitable Satellite Scene", "message": str(e)},
+        )
+    except (ModelLoadingError, StacUnavailableError) as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"success": False, "error": "Service Temporarily Unavailable", "message": str(e)},
+        )
+    except StacServiceError as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={"success": False, "error": "Satellite Provider Error", "message": str(e)},
+        )
+    except Exception as e:
+        logger.exception(f"[req={req_id}] Unexpected error during location analysis")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"success": False, "error": "Internal Processing Error", "message": str(e)},
+        )
+
+
+@router.get(
+    "/satellite/detections",
+    response_model=DetectionHistoryResponse,
+    tags=["Landslide Detection"],
+    summary="List Recent Phase 1 Detection Results",
+)
+async def list_detection_history(limit: int = Query(20, ge=1, le=100)):
+    items = satellite_service.list_detections(limit=limit)
+    return DetectionHistoryResponse(count=len(items), detections=items)
 
 
 # ==========================================

@@ -7,6 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     :root {
       --bg-dark: #0f172a;
@@ -475,6 +477,116 @@
       max-height: 250px;
     }
 
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      background: var(--bg-card-subtle);
+      padding: 0.35rem;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+    }
+
+    .mode-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 0.45rem 0.6rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .mode-btn.active {
+      background: var(--accent-blue);
+      color: #0f172a;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.65rem;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .field-group label {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .field-group input {
+      background: var(--bg-dark);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      padding: 0.48rem 0.6rem;
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      width: 100%;
+    }
+
+    .scene-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+
+    .scene-card {
+      background: var(--bg-card-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 0.6rem 0.75rem;
+      cursor: pointer;
+      font-size: 0.78rem;
+      transition: border-color 0.2s;
+    }
+
+    .scene-card.selected {
+      border-color: var(--accent-blue);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .scene-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+      margin-bottom: 0.2rem;
+    }
+
+    .scene-meta {
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      font-family: var(--font-mono);
+    }
+
+    #location-map {
+      width: 100%;
+      height: 300px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      z-index: 1;
+    }
+
+    .btn-secondary {
+      background: var(--bg-card-subtle);
+      border: 1px solid var(--accent-blue);
+      color: var(--accent-blue);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: rgba(56, 189, 248, 0.12);
+    }
+
     footer {
       border-top: 1px solid var(--border-color);
       padding: 1.5rem;
@@ -519,22 +631,82 @@
         <span>🛰️</span> Satellite Input
       </div>
 
-      <div class="dropzone" id="dropzone">
-        <input type="file" id="file-input" accept=".tif,.tiff,.h5,.hdf5" />
-        <div class="dropzone-icon">📁</div>
-        <div class="dropzone-text">Click to choose or drag & drop</div>
-        <div class="dropzone-hint">Supported: GeoTIFF (.tif) or HDF5 (.h5)<br>Requires 6 bands (B2, B3, B4, B8, B11, B12)</div>
+      <div class="mode-switch">
+        <button id="mode-location-btn" class="mode-btn active" type="button">📍 Location (STAC)</button>
+        <button id="mode-upload-btn" class="mode-btn" type="button">📁 Upload GeoTIFF/H5</button>
       </div>
 
-      <div class="file-details" id="file-details">
-        <div style="font-weight:600; color:var(--text-main);" id="filename-display">-</div>
-        <div style="font-size:0.75rem; color:var(--text-muted);" id="filesize-display">-</div>
+      <!-- Location-Based STAC Controls -->
+      <div id="location-controls" style="display:flex; flex-direction:column; gap:0.85rem;">
+        <div style="font-size:0.75rem; color:var(--text-muted);">
+          Click anywhere on the map or enter coordinates to retrieve real Sentinel-2 L2A imagery from Microsoft Planetary Computer.
+        </div>
+
+        <div class="form-grid">
+          <div class="field-group">
+            <label for="input-lat">Latitude</label>
+            <input id="input-lat" type="number" step="0.0001" value="25.2702" />
+          </div>
+          <div class="field-group">
+            <label for="input-lon">Longitude</label>
+            <input id="input-lon" type="number" step="0.0001" value="91.7323" />
+          </div>
+          <div class="field-group">
+            <label for="input-radius">AOI Radius (km)</label>
+            <input id="input-radius" type="number" step="0.5" min="0.5" max="10" value="2.0" />
+          </div>
+          <div class="field-group">
+            <label for="input-cloud">Max Cloud (%)</label>
+            <input id="input-cloud" type="number" step="5" min="0" max="100" value="30" />
+          </div>
+          <div class="field-group">
+            <label for="input-start">Start Date</label>
+            <input id="input-start" type="date" />
+          </div>
+          <div class="field-group">
+            <label for="input-end">End Date</label>
+            <input id="input-end" type="date" />
+          </div>
+        </div>
+
+        <button id="search-scenes-btn" class="btn btn-secondary" type="button">
+          <div class="spinner" id="search-spinner"></div>
+          <span id="search-btn-text">Search Satellite Scenes</span>
+        </button>
+
+        <div id="scenes-container" style="display:none; flex-direction:column; gap:0.5rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:0.75rem; font-weight:600; color:var(--text-muted);">AVAILABLE SCENES</span>
+            <span id="scenes-count" style="font-size:0.72rem; color:var(--accent-blue); font-family:var(--font-mono);">0</span>
+          </div>
+          <div id="scene-list" class="scene-list"></div>
+        </div>
+
+        <button id="analyze-location-btn" class="btn" type="button">
+          <div class="spinner" id="loc-spinner"></div>
+          <span id="loc-btn-text">Analyze with Prithvi</span>
+        </button>
       </div>
 
-      <button id="detect-btn" class="btn" disabled>
-        <div class="spinner" id="spinner"></div>
-        <span id="btn-text">Run Landslide Detection</span>
-      </button>
+      <!-- Manual Upload Controls -->
+      <div id="upload-controls" style="display:none; flex-direction:column; gap:1rem;">
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="file-input" accept=".tif,.tiff,.h5,.hdf5" />
+          <div class="dropzone-icon">📁</div>
+          <div class="dropzone-text">Click to choose or drag & drop</div>
+          <div class="dropzone-hint">Supported: GeoTIFF (.tif) or HDF5 (.h5)<br>Requires 6 bands (B2, B3, B4, B8, B11, B12)</div>
+        </div>
+
+        <div class="file-details" id="file-details">
+          <div style="font-weight:600; color:var(--text-main);" id="filename-display">-</div>
+          <div style="font-size:0.75rem; color:var(--text-muted);" id="filesize-display">-</div>
+        </div>
+
+        <button id="detect-btn" class="btn" disabled>
+          <div class="spinner" id="spinner"></div>
+          <span id="btn-text">Run Landslide Detection</span>
+        </button>
+      </div>
 
       <div id="alert-box" class="alert alert-error"></div>
 
@@ -542,25 +714,32 @@
         <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.5rem;">QUICK INFO</div>
         <ul style="font-size: 0.75rem; color: var(--text-muted); padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.35rem;">
           <li>Model: IBM/NASA Prithvi-EO-2.0-300M (ViT)</li>
-          <li>Weights: Fine-tuned on Landslide4Sense</li>
-          <li>Resolution: 224x224 patch / sliding window</li>
+          <li>Source: Microsoft Planetary Computer (Sentinel-2 L2A)</li>
+          <li>Bands: B02, B03, B04, B08, B11, B12 (6-band stack)</li>
           <li>Consumer photos (RGB JPEG/PNG) are strictly rejected.</li>
         </ul>
       </div>
     </div>
 
     <!-- Right Panel: Results & Visual Analytics -->
-    <div class="panel" style="gap: 1.5rem;">
+    <div class="panel" style="gap: 1.25rem;">
+      <div class="panel-title" style="justify-content:space-between;">
+        <span>🗺️ Location AOI & Georeferenced Detection Map</span>
+        <span id="map-coords-pill" style="font-size:0.75rem; font-family:var(--font-mono); color:var(--accent-blue);">25.2702, 91.7323</span>
+      </div>
+
+      <div id="location-map"></div>
+
       <div class="panel-title">
         <span>📊</span> Detection Results & Visual Analytics
       </div>
 
       <!-- Placeholder before run -->
       <div id="results-empty" class="results-empty">
-        <div class="results-empty-icon">🗺️</div>
-        <h3>No Satellite Image Processed Yet</h3>
-        <p style="font-size: 0.85rem; max-width: 360px; margin-top: 0.5rem;">
-          Select a multi-band GeoTIFF or HDF5 satellite image on the left and run inference to inspect detected landslides.
+        <div class="results-empty-icon">🛰️</div>
+        <h3>No Satellite Scene Analyzed Yet</h3>
+        <p style="font-size: 0.85rem; max-width: 400px; margin-top: 0.5rem;">
+          Click on the map or enter coordinates, search for Sentinel-2 L2A scenes, and click <strong>Analyze with Prithvi</strong>.
         </p>
       </div>
 
@@ -587,10 +766,13 @@
         </div>
 
         <!-- Geospatial & Scene info -->
-        <div style="background:var(--bg-card-subtle); border:1px solid var(--border-color); border-radius:8px; padding:0.85rem 1rem; font-size:0.8rem; display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+        <div style="background:var(--bg-card-subtle); border:1px solid var(--border-color); border-radius:8px; padding:0.85rem 1rem; font-size:0.78rem; display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
           <div><strong style="color:var(--text-muted)">CRS:</strong> <span id="info-crs" style="font-family:var(--font-mono)">-</span></div>
           <div><strong style="color:var(--text-muted)">Dimensions:</strong> <span id="info-dim" style="font-family:var(--font-mono)">-</span></div>
           <div><strong style="color:var(--text-muted)">Detection ID:</strong> <span id="info-id" style="font-family:var(--font-mono)">-</span></div>
+          <div id="scene-info-wrap" style="display:none; width:100%; border-top:1px solid var(--border-color); padding-top:0.45rem; margin-top:0.2rem;">
+            <strong style="color:var(--text-muted)">Scene:</strong> <span id="info-scene" style="font-family:var(--font-mono); color:var(--accent-blue)">-</span>
+          </div>
         </div>
 
         <!-- Visual Switcher -->
@@ -655,6 +837,191 @@
 
     let currentResult = null;
     let selectedFile = null;
+    let selectedSceneId = null;
+
+    // Mode Switching
+    const modeLocationBtn = document.getElementById('mode-location-btn');
+    const modeUploadBtn = document.getElementById('mode-upload-btn');
+    const locationControls = document.getElementById('location-controls');
+    const uploadControls = document.getElementById('upload-controls');
+
+    modeLocationBtn.addEventListener('click', () => {
+      modeLocationBtn.classList.add('active');
+      modeUploadBtn.classList.remove('active');
+      locationControls.style.display = 'flex';
+      uploadControls.style.display = 'none';
+      hideAlert();
+    });
+
+    modeUploadBtn.addEventListener('click', () => {
+      modeUploadBtn.classList.add('active');
+      modeLocationBtn.classList.remove('active');
+      uploadControls.style.display = 'flex';
+      locationControls.style.display = 'none';
+      hideAlert();
+    });
+
+    // Leaflet Map Initialization
+    const inputLat = document.getElementById('input-lat');
+    const inputLon = document.getElementById('input-lon');
+    const inputRadius = document.getElementById('input-radius');
+    const inputCloud = document.getElementById('input-cloud');
+    const inputStart = document.getElementById('input-start');
+    const inputEnd = document.getElementById('input-end');
+    const mapCoordsPill = document.getElementById('map-coords-pill');
+
+    const map = L.map('location-map').setView([25.2702, 91.7323], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    let aoiMarker = L.marker([25.2702, 91.7323]).addTo(map);
+    let aoiRect = null;
+    let detectionOverlayLayer = null;
+
+    function updateAoiMapPreview() {
+      const lat = parseFloat(inputLat.value);
+      const lon = parseFloat(inputLon.value);
+      const radiusKm = parseFloat(inputRadius.value) || 2.0;
+      if (Number.isNaN(lat) || Number.isNaN(lon)) return;
+
+      mapCoordsPill.textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+      aoiMarker.setLatLng([lat, lon]);
+
+      const dLat = radiusKm / 111.32;
+      const dLon = radiusKm / (111.32 * Math.max(0.1, Math.cos(lat * Math.PI / 180)));
+      const bounds = [[lat - dLat, lon - dLon], [lat + dLat, lon + dLon]];
+      if (aoiRect) map.removeLayer(aoiRect);
+      aoiRect = L.rectangle(bounds, { color: '#38bdf8', weight: 2, fillOpacity: 0.08 }).addTo(map);
+    }
+
+    updateAoiMapPreview();
+    [inputLat, inputLon, inputRadius].forEach(el => el.addEventListener('change', updateAoiMapPreview));
+
+    map.on('click', (e) => {
+      inputLat.value = e.latlng.lat.toFixed(4);
+      inputLon.value = e.latlng.lng.toFixed(4);
+      selectedSceneId = null;
+      document.getElementById('scenes-container').style.display = 'none';
+      updateAoiMapPreview();
+    });
+
+    // Scene Search
+    const searchScenesBtn = document.getElementById('search-scenes-btn');
+    const searchSpinner = document.getElementById('search-spinner');
+    const searchBtnText = document.getElementById('search-btn-text');
+    const scenesContainer = document.getElementById('scenes-container');
+    const sceneListEl = document.getElementById('scene-list');
+    const scenesCountEl = document.getElementById('scenes-count');
+
+    searchScenesBtn.addEventListener('click', async () => {
+      hideAlert();
+      searchScenesBtn.disabled = true;
+      searchSpinner.style.display = 'block';
+      searchBtnText.textContent = 'Searching STAC Catalog...';
+
+      try {
+        const body = {
+          latitude: parseFloat(inputLat.value),
+          longitude: parseFloat(inputLon.value),
+          aoi_radius_km: parseFloat(inputRadius.value) || 2.0,
+          max_cloud_cover: parseFloat(inputCloud.value) || 30.0,
+          start_date: inputStart.value || null,
+          end_date: inputEnd.value || null,
+          limit: 8
+        };
+        const res = await fetch('/satellite/scenes/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail?.message || data.detail || 'Scene search failed.');
+        }
+
+        scenesContainer.style.display = 'flex';
+        scenesCountEl.textContent = `${data.count} found`;
+        sceneListEl.innerHTML = '';
+        selectedSceneId = null;
+
+        if (!data.scenes || data.scenes.length === 0) {
+          showAlert(data.message || 'No suitable Sentinel-2 L2A scenes found for this location.', true);
+          return;
+        }
+
+        data.scenes.forEach((sc, idx) => {
+          const card = document.createElement('div');
+          card.className = 'scene-card' + (idx === 0 && sc.is_compatible ? ' selected' : '');
+          if (idx === 0 && sc.is_compatible) selectedSceneId = sc.scene_id;
+          const dateStr = sc.acquisition_date ? sc.acquisition_date.slice(0, 10) : 'Unknown';
+          const cloudStr = sc.cloud_cover !== null && sc.cloud_cover !== undefined ? `${sc.cloud_cover.toFixed(1)}%` : 'N/A';
+          card.innerHTML = `
+            <div class="scene-card-head">
+              <span>${dateStr} • Cloud ${cloudStr}</span>
+              <span style="color:${sc.is_compatible ? 'var(--accent-green)' : 'var(--accent-amber)'}">
+                ${sc.is_compatible ? '✓ Compatible' : 'Incompatible'}
+              </span>
+            </div>
+            <div class="scene-meta">${sc.scene_id}</div>
+            <div class="scene-meta">Coverage: ${(sc.aoi_coverage_ratio * 100).toFixed(0)}% • Rank: ${sc.rank_score}</div>
+          `;
+          card.addEventListener('click', () => {
+            document.querySelectorAll('.scene-card').forEach(c => c.classList.remove('selected'));
+            card.classList.add('selected');
+            selectedSceneId = sc.scene_id;
+          });
+          sceneListEl.appendChild(card);
+        });
+      } catch (err) {
+        showAlert(err.message || 'Failed to search satellite scenes.');
+      } finally {
+        searchScenesBtn.disabled = false;
+        searchSpinner.style.display = 'none';
+        searchBtnText.textContent = 'Search Satellite Scenes';
+      }
+    });
+
+    // Location-Based Prithvi Analysis
+    const analyzeLocationBtn = document.getElementById('analyze-location-btn');
+    const locSpinner = document.getElementById('loc-spinner');
+    const locBtnText = document.getElementById('loc-btn-text');
+
+    analyzeLocationBtn.addEventListener('click', async () => {
+      hideAlert();
+      analyzeLocationBtn.disabled = true;
+      locSpinner.style.display = 'block';
+      locBtnText.textContent = 'Fetching Sentinel-2 & Running Prithvi...';
+
+      try {
+        const body = {
+          latitude: parseFloat(inputLat.value),
+          longitude: parseFloat(inputLon.value),
+          aoi_radius_km: parseFloat(inputRadius.value) || 2.0,
+          scene_id: selectedSceneId || null,
+          max_cloud_cover: parseFloat(inputCloud.value) || 30.0,
+          start_date: inputStart.value || null,
+          end_date: inputEnd.value || null
+        };
+        const res = await fetch('/satellite/analyze-location', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail?.message || data.detail || 'Location analysis failed.');
+        }
+        renderResults(data);
+      } catch (err) {
+        showAlert(err.message || 'Failed to analyze location with Prithvi.');
+      } finally {
+        analyzeLocationBtn.disabled = false;
+        locSpinner.style.display = 'none';
+        locBtnText.textContent = 'Analyze with Prithvi';
+      }
+    });
 
     // Check model status on page load
     async function checkModelStatus() {
@@ -777,6 +1144,30 @@
         infoDim.textContent = '224 × 224 px';
       }
       infoId.textContent = data.detection_id || data.result_id;
+
+      const sceneInfoWrap = document.getElementById('scene-info-wrap');
+      const infoScene = document.getElementById('info-scene');
+      if (data.scene_metadata) {
+        const sc = data.scene_metadata;
+        const dt = sc.acquisition_date ? sc.acquisition_date.slice(0, 10) : '';
+        const cl = sc.cloud_cover !== null && sc.cloud_cover !== undefined ? `${sc.cloud_cover.toFixed(1)}% cloud` : '';
+        infoScene.textContent = `${sc.scene_id} (${dt}${cl ? ' · ' + cl : ''})`;
+        sceneInfoWrap.style.display = 'block';
+      } else {
+        sceneInfoWrap.style.display = 'none';
+      }
+
+      // Overlay georeferenced detection on Leaflet map if WGS84 bounds are available
+      if (detectionOverlayLayer) {
+        map.removeLayer(detectionOverlayLayer);
+        detectionOverlayLayer = null;
+      }
+      const wgs = data.geospatial && data.geospatial.wgs84_bounds;
+      if (wgs && data.files && data.files.overlay) {
+        const imageBounds = [[wgs.south, wgs.west], [wgs.north, wgs.east]];
+        detectionOverlayLayer = L.imageOverlay(data.files.overlay, imageBounds, { opacity: 0.78 }).addTo(map);
+        map.fitBounds(imageBounds, { padding: [20, 20] });
+      }
 
       // Set download links
       dlMask.href = data.files.segmentation_mask;

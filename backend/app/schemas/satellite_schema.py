@@ -42,6 +42,9 @@ class GeospatialMetadata(BaseModel):
     has_georeference: bool = Field(..., description="Whether the input satellite image contained valid CRS and transform")
     crs: Optional[str] = Field(None, description="Coordinate Reference System (e.g. EPSG:4326)")
     bounds: Optional[Dict[str, float]] = Field(None, description="Bounding coordinates [left, bottom, right, top]")
+    wgs84_bounds: Optional[Dict[str, float]] = Field(
+        None, description="WGS84 EPSG:4326 bounds [west, south, east, north] for web map alignment"
+    )
     affine_transform: Optional[List[float]] = Field(None, description="Affine transform coefficients")
     image_dimensions: Optional[Dict[str, int]] = Field(None, description="Width and height of input raster in pixels")
 
@@ -56,6 +59,59 @@ class DetectionFiles(BaseModel):
     result_json: Optional[str] = Field(None, description="URL path to raw detection result JSON")
 
 
+class SceneSearchRequest(BaseModel):
+    latitude: float = Field(..., ge=-90.0, le=90.0, description="Center latitude in WGS84")
+    longitude: float = Field(..., ge=-180.0, le=180.0, description="Center longitude in WGS84")
+    aoi_radius_km: float = Field(2.0, ge=0.5, le=10.0, description="Half-width of AOI square in kilometers (0.5 to 10 km)")
+    start_date: Optional[str] = Field(None, description="ISO date YYYY-MM-DD (defaults to 90 days ago)")
+    end_date: Optional[str] = Field(None, description="ISO date YYYY-MM-DD (defaults to today)")
+    max_cloud_cover: float = Field(30.0, ge=0.0, le=100.0, description="Maximum cloud cover percentage (0-100)")
+    limit: int = Field(10, ge=1, le=25, description="Maximum number of ranked scenes to return")
+
+
+class SceneMetadata(BaseModel):
+    scene_id: str = Field(..., description="STAC item / Sentinel-2 scene identifier")
+    provider: str = Field(..., description="Satellite catalog provider")
+    collection: str = Field(..., description="STAC collection name")
+    acquisition_date: str = Field(..., description="ISO-8601 acquisition timestamp")
+    cloud_cover: Optional[float] = Field(None, description="Scene cloud cover percentage")
+    bbox: List[float] = Field(..., description="Scene WGS84 bounding box [west, south, east, north]")
+    aoi_coverage_ratio: float = Field(..., description="Estimated fraction of AOI covered by scene footprint (0-1)")
+    available_required_bands: List[str] = Field(default_factory=list, description="Prithvi-required bands present in scene")
+    missing_required_bands: List[str] = Field(default_factory=list, description="Prithvi-required bands missing from scene")
+    is_compatible: bool = Field(..., description="Whether scene satisfies all 6 Prithvi bands and AOI coverage")
+    rank_score: float = Field(..., description="Composite suitability score (higher is better)")
+    platform: Optional[str] = Field(None, description="Satellite platform (e.g. sentinel-2a)")
+
+
+class SceneSearchResponse(BaseModel):
+    success: bool = True
+    provider: str
+    collection: str
+    aoi_bbox: List[float] = Field(..., description="Requested AOI bounding box [west, south, east, north]")
+    count: int
+    scenes: List[SceneMetadata]
+    message: Optional[str] = None
+
+
+class SceneValidationResponse(BaseModel):
+    success: bool = True
+    scene: SceneMetadata
+    required_bands: List[str]
+    asset_mapping: Dict[str, str]
+    notes: str
+
+
+class LocationAnalysisRequest(BaseModel):
+    latitude: float = Field(..., ge=-90.0, le=90.0, description="Center latitude in WGS84")
+    longitude: float = Field(..., ge=-180.0, le=180.0, description="Center longitude in WGS84")
+    aoi_radius_km: float = Field(2.0, ge=0.5, le=10.0, description="Half-width of AOI square in kilometers (0.5 to 10 km)")
+    scene_id: Optional[str] = Field(None, description="Specific Sentinel-2 scene ID; if omitted, best suitable scene is selected")
+    start_date: Optional[str] = Field(None, description="ISO date YYYY-MM-DD for auto scene selection")
+    end_date: Optional[str] = Field(None, description="ISO date YYYY-MM-DD for auto scene selection")
+    max_cloud_cover: float = Field(30.0, ge=0.0, le=100.0, description="Maximum cloud cover % for auto scene selection")
+
+
 class DetectionResponse(BaseModel):
     success: bool = Field(..., description="Whether detection completed successfully")
     result_id: str = Field(..., description="Unique identifier for the analysis result")
@@ -68,6 +124,16 @@ class DetectionResponse(BaseModel):
     geospatial: GeospatialMetadata = Field(..., description="Geospatial metadata extracted from satellite input")
     files: DetectionFiles = Field(..., description="Generated result file routes")
     processing_time_seconds: float = Field(..., description="Inference and processing latency in seconds")
+    scene_metadata: Optional[SceneMetadata] = Field(None, description="Source satellite scene metadata for location-based runs")
+    scope_note: Optional[str] = Field(
+        "Phase 1 detects currently visible landslide evidence in multispectral satellite imagery; it does not forecast future landslides.",
+        description="Scientific scope disclaimer"
+    )
+
+
+class DetectionHistoryResponse(BaseModel):
+    count: int
+    detections: List[Dict[str, Any]]
 
 
 class ErrorResponse(BaseModel):

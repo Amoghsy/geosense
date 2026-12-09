@@ -453,3 +453,39 @@ Phase 7 adds a centralized, role-gated geospatial emergency resource management 
 - `POST /resources`, `GET /resources`, `GET /resources/{resource_id}`, `PATCH /resources/{resource_id}`
 - `POST /resources/{resource_id}/verify`, `PATCH /resources/{resource_id}/availability`, `GET /resources/{resource_id}/history`
 - `GET /resources/near`, `GET /resources/recommend`, `GET /resources/statistics`, `POST /resources/import-osm`
+
+---
+
+## 17. Phase 1 Location-Based Satellite Imagery (Planetary Computer STAC)
+
+GeoSense Phase 1 supports automatic retrieval of real Sentinel-2 Level-2A multispectral scenes from **Microsoft Planetary Computer** (`sentinel-2-l2a` STAC catalog) for any user-selected location, cropped to the AOI and passed directly into the cached `srivassid/prithvi-landslide` (`prithvi_eo_v2_300` + `UperNetDecoder`) model.
+
+### Verified Checkpoint & Band Requirements:
+- **Checkpoint:** `model_weights/last.ckpt` (~1.2 GB+ cached from `srivassid/prithvi-landslide`) with `model_weights/config.yaml`.
+- **Required Bands (6, single temporal frame):** `BLUE` (`B02`, 10m), `GREEN` (`B03`, 10m), `RED` (`B04`, 10m), `NIR_BROAD` (`B08`, 10m), `SWIR_1` (`B11`, 20m resampled to 10m), `SWIR_2` (`B12`, 20m resampled to 10m).
+- **Scaling & Normalization:** Sentinel-2 L2A `uint16` DN (`0` = NoData → `NaN`) is scaled to surface reflectance (`DN / 10000.0`) before applying channel-wise Landslide4Sense z-score normalization and `224×224` single-patch or Hann-windowed tiled inference.
+
+### Configuration Variables (`.env`):
+- `STAC_API_URL`, `STAC_ITEM_URL`, `STAC_SAS_TOKEN_URL`, `STAC_COLLECTION=sentinel-2-l2a`
+- `DEFAULT_AOI_RADIUS_KM=2.0`, `MAX_AOI_RADIUS_KM=10.0`, `DEFAULT_MAX_CLOUD_COVER=30.0`
+- `STAC_TIMEOUT_SECONDS=20.0`, `RASTER_DOWNLOAD_TIMEOUT_SECONDS=60.0`, `SATELLITE_CACHE_DIR=uploads/stac_cache`
+
+### Endpoints:
+- `POST /satellite/scenes/search` — Search & rank Sentinel-2 L2A scenes by compatibility, AOI coverage, cloud cover, and recency.
+- `GET /satellite/scenes/{scene_id}` — Validate a scene's 6 required bands and AOI coverage (no SAS tokens exposed).
+- `POST /satellite/analyze-location` — Fetch cropped 6-band Sentinel-2 L2A GeoTIFF, run Prithvi inference, and return detection stats + `wgs84_bounds` + overlay/mask/GeoTIFF URLs.
+- `GET /satellite/detections` — List recent Phase 1 detection runs.
+
+### Interactive HTML Dashboard (`/` and `/ui`):
+- Click on the Leaflet OpenStreetMap or enter coordinates (`latitude`, `longitude`, `aoi_radius_km`, `max_cloud_cover`, date range), click **Search Satellite Scenes**, select a scene (or auto-select), and click **Analyze with Prithvi** to view the georeferenced overlay on the map and in the preview tabs.
+
+### Tests:
+```powershell
+cd backend
+pytest tests/test_api.py tests/test_stac_integration.py -q
+```
+
+### Known Limitations:
+- Phase 1 detects **currently visible** landslide evidence in optical Sentinel-2 imagery; it does not forecast future landslides (handled by Phase 3 dynamic risk).
+- Optical Sentinel-2 scenes with heavy cloud cover over the AOI cannot see the ground; increase date range or `max_cloud_cover` if no clear scene is available.
+- CPU inference on large AOIs takes several seconds; keep `aoi_radius_km` within `1.0–5.0` km for interactive responsiveness.
