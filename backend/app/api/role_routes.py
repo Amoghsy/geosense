@@ -20,6 +20,7 @@ from app.ml.landslide_weather_analyzer import analyze_rainfall
 from app.ml.landslide_risk_engine import compute_dynamic_risk
 from app.services.gis_service import gis_service
 from app.services.resource_service import resource_service
+from app.services.satellite_service import satellite_service
 from app.agent.tools import situation_report_tool
 from app.db.database import get_db_connection, ensure_phase8_schema, get_latest_risk_by_location
 
@@ -45,38 +46,99 @@ def _save_optional_photo(photo: Optional[UploadFile], prefix: str) -> Optional[s
 # PART A: CITIZEN ENDPOINTS
 # ==========================================
 
+def _format_stored_risk_for_citizen(stored: Dict[str, Any], latitude: float, longitude: float, location_name: Optional[str], source_status: str) -> Dict[str, Any]:
+    factor_scores = {}
+    missing_factors = []
+    try:
+        factor_scores = json.loads(stored.get("factor_scores_json") or "{}")
+    except Exception:
+        factor_scores = {}
+    try:
+        missing_factors = json.loads(stored.get("missing_factors_json") or "[]")
+    except Exception:
+        missing_factors = []
+    cat = stored.get("risk_category") or "DATA UNAVAILABLE"
+    if cat == "INSUFFICIENT_DATA":
+        cat = "DATA UNAVAILABLE"
+    return {
+        "assessment_id": stored.get("assessment_id"),
+        "location_id": stored.get("location_id"),
+        "location_name": location_name or stored.get("location_name"),
+        "latitude": stored.get("latitude", latitude),
+        "longitude": stored.get("longitude", longitude),
+        "risk_category": cat,
+        "risk_score": stored.get("risk_score"),
+        "is_calibrated_probability": False,
+        "completeness_score": stored.get("completeness_score"),
+        "missing_factors": missing_factors,
+        "factor_scores": factor_scores,
+        "assessment_time": stored.get("assessment_time"),
+        "recent_rainfall_24h_mm": stored.get("rainfall_24h_mm"),
+        "forecast_rainfall_24h_mm": stored.get("forecast_24h_mm"),
+        "observed_windows": {},
+        "forecast_windows": {},
+        "explanation": stored.get("explanation") or "Stored GeoSense assessment.",
+        "source_status": source_status,
+        "disclaimer": "Provisional rule-derived risk index; not a calibrated landslide probability.",
+    }
+
+
 @router.get("/citizen/risk", summary="Citizen Location Risk & Rainfall Summary")
 async def citizen_risk(
     latitude: float = Query(..., ge=-90.0, le=90.0),
     longitude: float = Query(..., ge=-180.0, le=180.0),
     location_name: Optional[str] = Query(None),
+    prefer_cached: bool = Query(False),
 ):
     loc_id = make_location_id(latitude, longitude)
-    bundle = await weather_service.fetch_weather_bundle(latitude, longitude, loc_id)
-    rain = analyze_rainfall(bundle, persist=False)
-    risk = compute_dynamic_risk(
-        latitude=latitude,
-        longitude=longitude,
-        location_id=loc_id,
-        location_name=location_name,
-        weather_bundle=bundle,
-        rainfall_analysis=rain,
-        persist=True,
-    )
-    cat = "DATA UNAVAILABLE" if risk["risk_category"] == "INSUFFICIENT_DATA" else risk["risk_category"]
-    return {
-        "location_id": loc_id,
-        "location_name": location_name,
-        "latitude": latitude,
-        "longitude": longitude,
-        "risk_category": cat,
-        "risk_score": risk["risk_score"],
-        "assessment_time": risk["assessment_time"],
-        "recent_rainfall_24h_mm": rain["observed_windows"]["24h"]["rainfall_mm"],
-        "forecast_rainfall_24h_mm": rain["forecast_windows"]["next_24h"]["rainfall_mm"],
-        "explanation": risk["explanation"],
-        "disclaimer": "Decision-support indicator only; not a guarantee that a landslide will or will not occur.",
-    }
+    if prefer_cached:
+        stored = get_latest_risk_by_location(loc_id)
+        if stored and stored.get("risk_score") is not None:
+            return _format_stored_risk_for_citizen(stored, latitude, longitude, location_name, "stored_assessment")
+
+    try:
+        bundle = await weather_service.fetch_weather_bundle(latitude, longitude, loc_id)
+        rain = analyze_rainfall(bundle, persist=False)
+        risk = compute_dynamic_risk(
+            latitude=latitude,
+            longitude=longitude,
+            location_id=loc_id,
+            location_name=location_name,
+            weather_bundle=bundle,
+            rainfall_analysis=rain,
+            persist=True,
+        )
+        if risk["risk_category"] == "INSUFFICIENT_DATA":
+            stored = get_latest_risk_by_location(loc_id)
+            if stored and stored.get("risk_score") is not None:
+                return _format_stored_risk_for_citizen(stored, latitude, longitude, location_name, "cached_fallback")
+        cat = "DATA UNAVAILABLE" if risk["risk_category"] == "INSUFFICIENT_DATA" else risk["risk_category"]
+        return {
+            "assessment_id": risk.get("assessment_id"),
+            "location_id": loc_id,
+            "location_name": location_name,
+            "latitude": latitude,
+            "longitude": longitude,
+            "risk_category": cat,
+            "risk_score": risk["risk_score"],
+            "is_calibrated_probability": False,
+            "completeness_score": risk.get("completeness_score"),
+            "missing_factors": risk.get("missing_factors", []),
+            "factor_scores": risk.get("factor_scores", {}),
+            "assessment_time": risk["assessment_time"],
+            "recent_rainfall_24h_mm": rain["observed_windows"]["24h"]["rainfall_mm"],
+            "forecast_rainfall_24h_mm": rain["forecast_windows"]["next_24h"]["rainfall_mm"],
+            "observed_windows": rain.get("observed_windows", {}),
+            "forecast_windows": rain.get("forecast_windows", {}),
+            "explanation": risk["explanation"],
+            "source_status": "live",
+            "disclaimer": "Provisional rule-derived risk index; not a calibrated landslide probability.",
+        }
+    except Exception:
+        stored = get_latest_risk_by_location(loc_id)
+        if stored and stored.get("risk_score") is not None:
+            return _format_stored_risk_for_citizen(stored, latitude, longitude, location_name, "cached_fallback")
+        raise
 
 
 @router.get("/citizen/resources/near", summary="Citizen Nearby Verified Public Resources")
@@ -101,9 +163,12 @@ async def citizen_dashboard(
     latitude: float = Query(25.5788, ge=-90.0, le=90.0),
     longitude: float = Query(91.8933, ge=-180.0, le=180.0),
     location_name: Optional[str] = Query("Shillong, Meghalaya"),
+    prefer_cached: bool = Query(False),
     user: dict = Depends(get_current_user),
 ):
-    risk_info = await citizen_risk(latitude=latitude, longitude=longitude, location_name=location_name)
+    risk_info = await citizen_risk(
+        latitude=latitude, longitude=longitude, location_name=location_name, prefer_cached=prefer_cached
+    )
     nearby_res = resource_service.search_nearby(
         latitude=latitude,
         longitude=longitude,
@@ -113,6 +178,8 @@ async def citizen_dashboard(
     )
     ensure_phase8_schema()
     conn = get_db_connection()
+    latest_susc = None
+    active_alerts = []
     try:
         my_reports = [
             dict(r)
@@ -121,14 +188,43 @@ async def citizen_dashboard(
                 (user["user_id"],),
             ).fetchall()
         ]
+        susc_row = conn.execute(
+            """
+            SELECT id, region_id, latitude, longitude, susceptibility_value, susceptibility_class, coverage_status, created_at
+            FROM susceptibility_analyses
+            ORDER BY ABS(COALESCE(latitude, 0) - ?) + ABS(COALESCE(longitude, 0) - ?) ASC, created_at DESC
+            LIMIT 1
+            """,
+            (latitude, longitude),
+        ).fetchone()
+        if susc_row:
+            latest_susc = dict(susc_row)
+        active_alerts = [
+            dict(a)
+            for a in conn.execute(
+                "SELECT id, title, message, severity, state, status, created_at, published_at FROM alerts WHERE status = 'PUBLISHED' ORDER BY COALESCE(published_at, created_at) DESC LIMIT 5"
+            ).fetchall()
+        ]
+    except Exception:
+        my_reports = []
     finally:
         conn.close()
+
+    sat_list = []
+    try:
+        sat_list = satellite_service.list_detections(limit=5)
+    except Exception:
+        sat_list = []
 
     return {
         "user": {"user_id": user["user_id"], "full_name": user["full_name"], "role": user["role"]},
         "risk": risk_info,
         "nearby_verified_resources": nearby_res["resources"][:5],
         "recent_reports": my_reports,
+        "latest_satellite_detection": sat_list[0] if sat_list else None,
+        "recent_satellite_detections": sat_list[:3],
+        "latest_susceptibility": latest_susc,
+        "active_alerts": active_alerts,
         "safety_guidance": [
             "Stay alert during intense or prolonged rainfall.",
             "Watch for slope cracks, leaning trees, or sudden muddy water in streams.",
@@ -148,6 +244,7 @@ async def submit_incident(
     district: Optional[str] = Form(None),
     incident_time: Optional[str] = Form(None),
     contact_info: Optional[str] = Form(None),
+    client_operation_id: Optional[str] = Form(None),
     photo: Optional[UploadFile] = File(None),
     user: dict = Depends(get_current_user),
 ):
@@ -157,6 +254,26 @@ async def submit_incident(
 
     conn = get_db_connection()
     try:
+        try:
+            conn.execute("ALTER TABLE incidents ADD COLUMN client_operation_id TEXT")
+            conn.commit()
+        except Exception:
+            pass
+
+        if client_operation_id:
+            existing_op = conn.execute(
+                "SELECT id, status, created_at FROM incidents WHERE reporter_user_id = ? AND client_operation_id = ?",
+                (user["user_id"], client_operation_id),
+            ).fetchone()
+            if existing_op:
+                return {
+                    "success": True,
+                    "incident_id": existing_op["id"],
+                    "status": existing_op["status"],
+                    "created_at": existing_op["created_at"],
+                    "idempotent_replay": True,
+                }
+
         # Prevent rapid duplicate submissions from same user at same coordinates
         dup = conn.execute(
             """
@@ -183,14 +300,14 @@ async def submit_incident(
             INSERT INTO incidents (
                 id, reporter_user_id, reporter_type, incident_category, status,
                 latitude, longitude, description, location_name, state, district,
-                photo_path, incident_time, contact_info, region_id, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                photo_path, incident_time, contact_info, region_id, client_operation_id, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 inc_id, user["user_id"], rep_type, incident_category.upper(),
                 latitude, longitude, description, location_name, eff_state, district,
                 photo_fname, incident_time or now_iso, contact_info,
-                (eff_state or "").lower().replace(" ", "_") or None, now_iso, now_iso,
+                (eff_state or "").lower().replace(" ", "_") or None, client_operation_id, now_iso, now_iso,
             ),
         )
         conn.commit()

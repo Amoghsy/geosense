@@ -184,3 +184,61 @@ async def import_osm_infrastructure(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Overpass API error: {exc}")
+
+
+@router.get("/offline-pack", summary="Download Bounded GIS + Resource + Alert Offline Pack")
+async def get_offline_pack(
+    latitude: float = Query(..., ge=-90.0, le=90.0),
+    longitude: float = Query(..., ge=-180.0, le=180.0),
+    radius_km: float = Query(15.0, ge=2.0, le=50.0),
+):
+    from datetime import datetime, timezone
+    import math
+    from app.services.resource_service import resource_service
+    from app.db.database import get_db_connection
+
+    dlat = radius_km / 111.0
+    dlon = radius_km / (111.0 * max(0.2, math.cos(math.radians(latitude))))
+    bbox = f"{longitude - dlon:.5f},{latitude - dlat:.5f},{longitude + dlon:.5f},{latitude + dlat:.5f}"
+
+    risk_fc = gis_service.get_layer_features("risk_zones", bbox=bbox, limit=100) or {"features": []}
+    susc_fc = gis_service.get_layer_features("susceptibility_zones", bbox=bbox, limit=50) or {"features": []}
+    det_fc = gis_service.get_layer_features("phase1_detections", bbox=bbox, limit=50) or {"features": []}
+    hotspots = gis_service.get_hotspots(limit=30)
+    resources = resource_service.search_nearby(
+        latitude=latitude, longitude=longitude, radius_km=radius_km, operational_only=True, role="citizen"
+    )
+
+    alerts = []
+    conn = get_db_connection()
+    try:
+        alerts = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, title, message, severity, state, status, created_at, published_at FROM alerts WHERE status = 'PUBLISHED' ORDER BY COALESCE(published_at, created_at) DESC LIMIT 20"
+            ).fetchall()
+        ]
+    except Exception:
+        alerts = []
+    finally:
+        conn.close()
+
+    return {
+        "pack_id": f"pack_{latitude:.3f}_{longitude:.3f}_{int(radius_km)}km",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "center": {"latitude": latitude, "longitude": longitude},
+        "radius_km": radius_km,
+        "bbox": bbox,
+        "risk_features": risk_fc.get("features", []),
+        "susceptibility_features": susc_fc.get("features", []),
+        "detection_features": det_fc.get("features", []),
+        "hotspots": hotspots.get("hotspots", []),
+        "resources": resources.get("resources", []),
+        "alerts": alerts,
+        "tile_policy": {
+            "provider": "CARTO Voyager (or self-hosted tile URL via EXPO_PUBLIC_OFFLINE_TILE_URL)",
+            "attribution": "© OpenStreetMap contributors © CARTO",
+            "min_zoom": 9,
+            "max_zoom": 12,
+        },
+    }

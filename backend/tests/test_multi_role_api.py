@@ -170,3 +170,85 @@ def test_end_to_end_citizen_officer_authority_workflow():
     assert sr.status_code == 200
     assert "report_id" in sr.json()
     assert client.get("/authority/audit-logs", headers=auth_hdr).json()["count"] >= 3
+
+
+def test_mobile_persistence_idempotency_and_offline_pack():
+    suffix = uuid.uuid4().hex[:8]
+    reg = client.post(
+        "/auth/register",
+        json={
+            "email": f"mob_{suffix}@geosense.in",
+            "password": "Citizen@123",
+            "full_name": "Mobile Tester",
+            "role": "CITIZEN",
+        },
+    )
+    assert reg.status_code == 201
+    hdr = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # First live call persists risk assessment; prefer_cached returns stored_assessment
+    r_live = client.get("/citizen/risk", params={"latitude": 25.2702, "longitude": 91.7323, "location_name": "Cherrapunji"})
+    assert r_live.status_code == 200
+    body_live = r_live.json()
+    assert body_live["is_calibrated_probability"] is False
+    assert "assessment_id" in body_live
+
+    r_cached = client.get(
+        "/citizen/risk",
+        params={"latitude": 25.2702, "longitude": 91.7323, "location_name": "Cherrapunji", "prefer_cached": "true"},
+    )
+    assert r_cached.status_code == 200
+    assert r_cached.json()["source_status"] == "stored_assessment"
+    assert r_cached.json()["assessment_id"] == body_live["assessment_id"]
+
+    # Dashboard includes satellite, susceptibility & alerts keys
+    dash = client.get(
+        "/citizen/dashboard",
+        params={"latitude": 25.2702, "longitude": 91.7323, "prefer_cached": "true"},
+        headers=hdr,
+    )
+    assert dash.status_code == 200
+    djson = dash.json()
+    assert "latest_satellite_detection" in djson
+    assert "latest_susceptibility" in djson
+    assert "active_alerts" in djson
+
+    # Idempotent incident submission using client_operation_id
+    op_id = f"op_test_{suffix}"
+    first = client.post(
+        "/incidents",
+        headers=hdr,
+        data={
+            "incident_category": "SLOPE_CRACKS",
+            "description": "Idempotent offline queue test",
+            "latitude": "25.3100",
+            "longitude": "91.7500",
+            "client_operation_id": op_id,
+        },
+    )
+    assert first.status_code == 201
+    first_id = first.json()["incident_id"]
+
+    replay = client.post(
+        "/incidents",
+        headers=hdr,
+        data={
+            "incident_category": "SLOPE_CRACKS",
+            "description": "Idempotent offline queue test",
+            "latitude": "25.3100",
+            "longitude": "91.7500",
+            "client_operation_id": op_id,
+        },
+    )
+    assert replay.status_code == 201
+    assert replay.json()["incident_id"] == first_id
+    assert replay.json()["idempotent_replay"] is True
+
+    # Offline GIS pack endpoint
+    pack = client.get("/gis/offline-pack", params={"latitude": 25.2702, "longitude": 91.7323, "radius_km": 12.0})
+    assert pack.status_code == 200
+    pjson = pack.json()
+    assert "pack_id" in pjson
+    assert "hotspots" in pjson
+    assert "resources" in pjson
+    assert "tile_policy" in pjson
