@@ -40,17 +40,23 @@ export function ReportIncidentSuccessScreen() {
 
         {/* Heading & Subtitle */}
         <Text style={styles.headingTitle}>
-          Thank you for looking out{'\n'}for your community.
+          {incidentDraft.queuedOperationId
+            ? 'Report saved offline.\nWill sync automatically.'
+            : 'Thank you for looking out\nfor your community.'}
         </Text>
         <Text style={styles.subHeading}>
-          Your incident report has been submitted successfully.
+          {incidentDraft.queuedOperationId
+            ? 'Your device is offline. This report is queued locally and has NOT reached authorities yet.'
+            : 'Your incident report has been submitted to the GeoSense backend.'}
         </Text>
 
         {/* Receipt / Details Box */}
         <View style={styles.receiptCard}>
           <View style={styles.receiptRow}>
-            <Text style={styles.receiptLabel}>Reference ID</Text>
-            <Text style={styles.receiptValue}>{incidentDraft.referenceId || 'Submitted'}</Text>
+            <Text style={styles.receiptLabel}>{incidentDraft.queuedOperationId ? 'Queue ID' : 'Reference ID'}</Text>
+            <Text style={styles.receiptValue}>
+              {incidentDraft.referenceId || incidentDraft.queuedOperationId || 'Submitted'}
+            </Text>
           </View>
           <View style={styles.receiptDivider} />
 
@@ -68,9 +74,11 @@ export function ReportIncidentSuccessScreen() {
 
           <View style={styles.receiptRow}>
             <Text style={styles.receiptLabel}>Status</Text>
-            <View style={styles.statusPill}>
-              <View style={styles.greenDot} />
-              <Text style={styles.statusText}>Submitted · Awaiting review</Text>
+            <View style={[styles.statusPill, incidentDraft.queuedOperationId && { backgroundColor: '#FEF3C7' }]}>
+              <View style={[styles.greenDot, incidentDraft.queuedOperationId && { backgroundColor: '#D97706' }]} />
+              <Text style={[styles.statusText, incidentDraft.queuedOperationId && { color: '#92400E' }]}>
+                {incidentDraft.queuedOperationId ? 'Queued offline · Pending sync' : 'Submitted · Awaiting review'}
+              </Text>
             </View>
           </View>
         </View>

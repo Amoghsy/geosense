@@ -101,6 +101,8 @@ public class GeoSenseAuthorityApp extends Application {
     private Label slopeLabel = new Label("--");
     private Canvas dashMapCanvas = new Canvas(600, 260);
     private Canvas monitorMapCanvas = new Canvas(640, 280);
+    private final MapState dashMapState = new MapState();
+    private final MapState monitorMapState = new MapState();
     private List<String> lastHotspots = new ArrayList<>();
     private final Map<String, Image> osmTileCache = new java.util.concurrent.ConcurrentHashMap<>();
     private final Set<String> osmLoadingTiles = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -285,7 +287,19 @@ public class GeoSenseAuthorityApp extends Application {
                                 ? ("" + parts[0].charAt(0) + parts[1].charAt(0)).toUpperCase()
                                 : displayName.substring(0, Math.min(2, displayName.length())).toUpperCase();
                         userAvatarLabel.setText(initials);
-                        channelStatusLabel.setText("Channels: " + ch);
+                        boolean emailOk = ch.contains("\"email_smtp_configured\":true");
+                        boolean fcmOk = ch.contains("\"fcm_configured\":true");
+                        boolean smsOk = ch.contains("\"sms_provider_configured\":true");
+                        String smsMode = ApiClient.extractJsonString(ch, "sms_provider_mode");
+                        channelStatusLabel.setText(String.format(
+                                "Notification Channels  |  Email (SMTP): %s  |  Firebase Push (FCM): %s  |  SMS: %s%s",
+                                emailOk ? "Configured" : "Not configured",
+                                fcmOk ? "Configured" : "Not configured",
+                                smsOk ? "Configured" : "Not configured",
+                                smsMode.isEmpty() ? "" : " (mode: " + smsMode + ")"
+                        ));
+                        channelStatusLabel.setWrapText(true);
+                        channelStatusLabel.setStyle("-fx-font-size: 12.5px; -fx-font-weight: bold; -fx-text-fill: #053324; -fx-background-color: #ECFDF5; -fx-border-color: #A7F3D0; -fx-border-radius: 8; -fx-background-radius: 8; -fx-padding: 8 12;");
                         signInBtn.setDisable(false);
                         signInBtn.setText("Sign In to Command Center");
                         stage.setScene(dashboardScene);
@@ -505,10 +519,10 @@ public class GeoSenseAuthorityApp extends Application {
         mTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
         Label mSub = new Label("North Eastern India • Regional risk zones & verified hotspots (EPSG:4326)");
         mSub.setStyle("-fx-font-size: 11px; -fx-text-fill: #475569;");
-        drawMapCanvas(dashMapCanvas, new ArrayList<>());
-        Label legend = new Label("● High/Critical   ● Moderate   ● Low   (Provisional heuristic index, not calibrated probability)");
+        Node dashMapView = wrapInteractiveOsmMap(dashMapCanvas, dashMapState, 270, null);
+        Label legend = new Label("● Critical   ● High   ● Moderate   ● Low   (Drag to pan • Scroll or +/- to zoom • Click pin for details)");
         legend.setStyle("-fx-font-size: 11px; -fx-text-fill: #475569;");
-        mapCard.getChildren().addAll(mTitle, mSub, dashMapCanvas, legend);
+        mapCard.getChildren().addAll(mTitle, mSub, dashMapView, legend);
 
         // Right: AI Risk Prediction Card (with circular gauge + XAI box)
         VBox aiCard = new VBox(12);
@@ -1066,8 +1080,11 @@ public class GeoSenseAuthorityApp extends Application {
         HBox inputs = new HBox(8, new Label("Lat:"), latF, new Label("Lon:"), lonF, new Label("Location:"), locF, new Label("Elev(m):"), elevF, new Label("Slope(°):"), slopeF);
         inputs.setAlignment(Pos.CENTER_LEFT);
         HBox actions = new HBox(10, runRiskBtn, satBtn, suscBtn, refreshMap);
-        drawMapCanvas(monitorMapCanvas, new ArrayList<>());
-        card.getChildren().addAll(t, inputs, actions, phaseOutput, monitorMapCanvas);
+        Node monitorMapView = wrapInteractiveOsmMap(monitorMapCanvas, monitorMapState, 320, (pickedLat, pickedLon) -> {
+            latF.setText(String.format(java.util.Locale.US, "%.4f", pickedLat));
+            lonF.setText(String.format(java.util.Locale.US, "%.4f", pickedLon));
+        });
+        card.getChildren().addAll(t, inputs, actions, phaseOutput, monitorMapView);
         return card;
     }
 
@@ -1294,7 +1311,15 @@ public class GeoSenseAuthorityApp extends Application {
         osmBtn.setStyle(BTN_SECONDARY);
         osmBtn.setOnAction(e -> runAsync(() -> {
             String resp = api.importOsmResources(25.5788, 91.8933, 10.0);
-            Platform.runLater(() -> detailsArea.setText("OSM Import Result:\n" + resp));
+            String imp = ApiClient.extractJsonNumber(resp, "imported_count");
+            String skip = ApiClient.extractJsonNumber(resp, "skipped_count");
+            String src = ApiClient.extractJsonString(resp, "source");
+            String msg = ApiClient.extractJsonString(resp, "message");
+            String summary = "OSM Import Result\n"
+                    + "Source: " + (src.isEmpty() ? "OpenStreetMap Overpass" : src) + "\n"
+                    + "Imported: " + imp + "  |  Skipped (duplicates): " + skip + "\n"
+                    + (msg.isEmpty() ? "" : "Details: " + msg);
+            Platform.runLater(() -> detailsArea.setText(summary));
             refreshAllData();
         }));
 
@@ -1306,7 +1331,14 @@ public class GeoSenseAuthorityApp extends Application {
             double lo = (sel != null && !sel.longitude.get().isEmpty()) ? Double.parseDouble(sel.longitude.get()) : 91.7323;
             runAsync(() -> {
                 String resp = api.getResponsePriority(la, lo, 10.0);
-                Platform.runLater(() -> detailsArea.setText("Response Prioritisation:\n" + resp.substring(0, Math.min(resp.length(), 850))));
+                String lvl = ApiClient.extractJsonString(resp, "priority_level");
+                String sc = ApiClient.extractJsonNumber(resp, "priority_score");
+                String riskCat = ApiClient.extractJsonString(resp, "risk_category");
+                String resSummary = "Response Prioritisation (" + String.format("%.4f, %.4f", la, lo) + ")\n"
+                        + "Priority Level: " + (lvl.isEmpty() ? "--" : lvl)
+                        + "  |  Priority Score: " + sc
+                        + (riskCat.isEmpty() ? "" : "  |  Risk Category: " + riskCat);
+                Platform.runLater(() -> detailsArea.setText(resSummary));
             });
         });
 
@@ -1442,7 +1474,25 @@ public class GeoSenseAuthorityApp extends Application {
             AlertRow s = table.getSelectionModel().getSelectedItem();
             if (s != null) runAsync(() -> {
                 String d = api.getAlertDeliveries(s.id.get());
-                Platform.runLater(() -> deliveryTrackArea.setText(d));
+                List<String> items = ApiClient.splitJsonObjectsInArray(d, "deliveries");
+                StringBuilder sb = new StringBuilder();
+                sb.append("Delivery Tracking for Alert ").append(s.id.get()).append(" (").append(items.size()).append(" records)\n");
+                if (items.isEmpty()) {
+                    sb.append("No delivery attempts recorded yet for this alert.");
+                } else {
+                    for (String item : items) {
+                        String ch = ApiClient.extractJsonString(item, "channel");
+                        String st = ApiClient.extractJsonString(item, "status");
+                        String rec = ApiClient.extractJsonString(item, "recipient");
+                        String ts = ApiClient.extractJsonString(item, "created_at");
+                        sb.append("• [").append(ch.isEmpty() ? "--" : ch).append("] ")
+                          .append(st.isEmpty() ? "--" : st)
+                          .append(rec.isEmpty() ? "" : " -> " + rec)
+                          .append(ts.isEmpty() ? "" : " (" + ts + ")")
+                          .append("\n");
+                    }
+                }
+                Platform.runLater(() -> deliveryTrackArea.setText(sb.toString().trim()));
             });
         });
 
@@ -1993,6 +2043,19 @@ public class GeoSenseAuthorityApp extends Application {
         });
     }
 
+    private static class MapState {
+        int zoom = 9;
+        double centerLat = 25.43;
+        double centerLon = 91.75;
+        double dragStartX, dragStartY;
+        double dragStartTileX, dragStartTileY;
+        boolean dragged;
+        double selectedLat = Double.NaN;
+        double selectedLon = Double.NaN;
+        String selectedInfo = "Drag to pan • Scroll or +/- to zoom • Click to inspect";
+        Label statusPill;
+    }
+
     private static double lonToTileX(double lon, int zoom) {
         return (lon + 180.0) / 360.0 * (1 << zoom);
     }
@@ -2000,6 +2063,134 @@ public class GeoSenseAuthorityApp extends Application {
     private static double latToTileY(double lat, int zoom) {
         double rad = Math.toRadians(lat);
         return (1.0 - Math.log(Math.tan(rad) + 1.0 / Math.cos(rad)) / Math.PI) / 2.0 * (1 << zoom);
+    }
+
+    private static double tileXToLon(double x, int zoom) {
+        return x / (1 << zoom) * 360.0 - 180.0;
+    }
+
+    private static double tileYToLat(double y, int zoom) {
+        double n = Math.PI - 2.0 * Math.PI * y / (1 << zoom);
+        return Math.toDegrees(Math.atan(Math.sinh(n)));
+    }
+
+    private Node wrapInteractiveOsmMap(Canvas canvas, MapState state, double heightPx,
+                                       java.util.function.BiConsumer<Double, Double> onPickCoord) {
+        StackPane container = new StackPane();
+        container.setMinHeight(heightPx);
+        container.setPrefHeight(heightPx);
+        container.setMaxWidth(Double.MAX_VALUE);
+        container.setStyle("-fx-background-color: #E2EAE5; -fx-background-radius: 10; -fx-border-color: #CBD5E1; -fx-border-radius: 10;");
+
+        canvas.setHeight(heightPx);
+        canvas.widthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
+                () -> Math.max(320.0, container.getWidth() - 2), container.widthProperty()));
+        canvas.widthProperty().addListener((o, ov, nv) -> drawMapCanvas(canvas, state, lastHotspots));
+
+        Label statusPill = new Label(state.selectedInfo);
+        statusPill.setStyle("-fx-background-color: rgba(255,255,255,0.92); -fx-text-fill: #0F172A; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 6; -fx-border-color: #CBD5E1; -fx-border-radius: 6;");
+        state.statusPill = statusPill;
+
+        String zBtnStyle = "-fx-background-color: rgba(255,255,255,0.94); -fx-text-fill: #0F172A; -fx-font-weight: bold; -fx-font-size: 12px; -fx-border-color: #CBD5E1; -fx-border-radius: 6; -fx-background-radius: 6; -fx-min-width: 28; -fx-min-height: 26; -fx-cursor: hand;";
+        Button zoomInBtn = new Button("+");
+        zoomInBtn.setStyle(zBtnStyle);
+        zoomInBtn.setOnAction(e -> {
+            if (state.zoom < 16) {
+                state.zoom++;
+                drawMapCanvas(canvas, state, lastHotspots);
+            }
+        });
+        Button zoomOutBtn = new Button("−");
+        zoomOutBtn.setStyle(zBtnStyle);
+        zoomOutBtn.setOnAction(e -> {
+            if (state.zoom > 5) {
+                state.zoom--;
+                drawMapCanvas(canvas, state, lastHotspots);
+            }
+        });
+        Button resetBtn = new Button("Reset");
+        resetBtn.setStyle(zBtnStyle + " -fx-font-size: 11px; -fx-padding: 3 8;");
+        resetBtn.setOnAction(e -> {
+            state.zoom = 9;
+            state.centerLat = 25.43;
+            state.centerLon = 91.75;
+            state.selectedLat = Double.NaN;
+            state.selectedLon = Double.NaN;
+            state.selectedInfo = "Zoom 9 • Centered on Meghalaya / North Eastern India";
+            drawMapCanvas(canvas, state, lastHotspots);
+        });
+        HBox zoomBar = new HBox(4, zoomInBtn, zoomOutBtn, resetBtn);
+        zoomBar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+
+        canvas.setCursor(javafx.scene.Cursor.OPEN_HAND);
+        canvas.setOnMousePressed(e -> {
+            state.dragStartX = e.getX();
+            state.dragStartY = e.getY();
+            state.dragStartTileX = lonToTileX(state.centerLon, state.zoom);
+            state.dragStartTileY = latToTileY(state.centerLat, state.zoom);
+            state.dragged = false;
+            canvas.setCursor(javafx.scene.Cursor.CLOSED_HAND);
+        });
+        canvas.setOnMouseDragged(e -> {
+            double dx = e.getX() - state.dragStartX;
+            double dy = e.getY() - state.dragStartY;
+            if (Math.hypot(dx, dy) > 3) state.dragged = true;
+            double newTx = state.dragStartTileX - dx / 256.0;
+            double newTy = state.dragStartTileY - dy / 256.0;
+            state.centerLon = Math.max(-179.9, Math.min(179.9, tileXToLon(newTx, state.zoom)));
+            state.centerLat = Math.max(-80.0, Math.min(80.0, tileYToLat(newTy, state.zoom)));
+            drawMapCanvas(canvas, state, lastHotspots);
+        });
+        canvas.setOnMouseReleased(e -> canvas.setCursor(javafx.scene.Cursor.OPEN_HAND));
+        canvas.setOnScroll(e -> {
+            if (e.getDeltaY() > 0 && state.zoom < 16) state.zoom++;
+            else if (e.getDeltaY() < 0 && state.zoom > 5) state.zoom--;
+            drawMapCanvas(canvas, state, lastHotspots);
+            e.consume();
+        });
+        canvas.setOnMouseClicked(e -> {
+            if (state.dragged) return;
+            double w = canvas.getWidth(), h = canvas.getHeight();
+            double cX = lonToTileX(state.centerLon, state.zoom);
+            double cY = latToTileY(state.centerLat, state.zoom);
+            // Check hotspot hit first
+            for (String hObj : lastHotspots) {
+                var coordM = java.util.regex.Pattern.compile("\"coordinates\"\\s*:\\s*\\[\\s*(-?\\d+(?:\\.\\d+)?)\\s*,\\s*(-?\\d+(?:\\.\\d+)?)\\s*\\]").matcher(hObj);
+                if (!coordM.find()) continue;
+                double hLon = Double.parseDouble(coordM.group(1));
+                double hLat = Double.parseDouble(coordM.group(2));
+                double px = w / 2.0 + (lonToTileX(hLon, state.zoom) - cX) * 256.0;
+                double py = h / 2.0 + (latToTileY(hLat, state.zoom) - cY) * 256.0;
+                if (Math.hypot(e.getX() - px, e.getY() - py) <= 13) {
+                    String name = ApiClient.extractJsonString(hObj, "location_name");
+                    String cat = ApiClient.extractJsonString(hObj, "risk_category");
+                    String sc = ApiClient.extractJsonNumber(hObj, "risk_score");
+                    state.selectedLat = hLat;
+                    state.selectedLon = hLon;
+                    state.selectedInfo = String.format("%s • %s (%s/100) • %.4f, %.4f", name, cat, sc, hLat, hLon);
+                    if (onPickCoord != null) onPickCoord.accept(hLat, hLon);
+                    drawMapCanvas(canvas, state, lastHotspots);
+                    return;
+                }
+            }
+            double clickTx = cX + (e.getX() - w / 2.0) / 256.0;
+            double clickTy = cY + (e.getY() - h / 2.0) / 256.0;
+            double cLat = tileYToLat(clickTy, state.zoom);
+            double cLon = tileXToLon(clickTx, state.zoom);
+            state.selectedLat = cLat;
+            state.selectedLon = cLon;
+            state.selectedInfo = String.format("Selected: %.4f°N, %.4f°E (Zoom %d)", cLat, cLon, state.zoom);
+            if (onPickCoord != null) onPickCoord.accept(cLat, cLon);
+            drawMapCanvas(canvas, state, lastHotspots);
+        });
+
+        StackPane.setAlignment(zoomBar, Pos.TOP_LEFT);
+        StackPane.setMargin(zoomBar, new Insets(8, 0, 0, 8));
+        StackPane.setAlignment(statusPill, Pos.BOTTOM_LEFT);
+        StackPane.setMargin(statusPill, new Insets(0, 0, 8, 8));
+        container.getChildren().addAll(canvas, zoomBar, statusPill);
+        drawMapCanvas(canvas, state, lastHotspots);
+        return container;
     }
 
     private void fetchOsmTileAsync(int z, int x, int y) {
@@ -2033,17 +2224,25 @@ public class GeoSenseAuthorityApp extends Application {
     }
 
     private void drawMapCanvas(Canvas canvas, List<String> hotspots) {
+        MapState st = (canvas == dashMapCanvas) ? dashMapState : monitorMapState;
+        drawMapCanvas(canvas, st, hotspots);
+    }
+
+    private void drawMapCanvas(Canvas canvas, MapState state, List<String> hotspots) {
         GraphicsContext gc = canvas.getGraphicsContext2D();
         double w = canvas.getWidth(), h = canvas.getHeight();
+        if (w <= 0 || h <= 0) return;
         gc.setFill(Color.web("#E2EAE5"));
         gc.fillRoundRect(0, 0, w, h, 10, 10);
 
-        // Web Mercator OpenStreetMap centered on Meghalaya / East Khasi Hills
-        int zoom = 9;
-        double centerLat = 25.43;
-        double centerLon = 91.75;
+        int zoom = state.zoom;
+        double centerLat = state.centerLat;
+        double centerLon = state.centerLon;
         double centerX = lonToTileX(centerLon, zoom);
         double centerY = latToTileY(centerLat, zoom);
+        if (state.statusPill != null) {
+            state.statusPill.setText(state.selectedInfo + "  |  Z" + zoom);
+        }
 
         double topLeftTileX = centerX - (w / 2.0) / 256.0;
         double topLeftTileY = centerY - (h / 2.0) / 256.0;
@@ -2097,7 +2296,11 @@ public class GeoSenseAuthorityApp extends Application {
 
             gc.setFill(Color.web("#FFFFFF"));
             gc.fillOval(px - 7, py - 7, 14, 14);
-            gc.setFill("HIGH".equalsIgnoreCase(cat) ? Color.web("#EA580C") : Color.web("#DC2626"));
+            Color dotCol = Color.web("#10B981");
+            if ("CRITICAL".equalsIgnoreCase(cat)) dotCol = Color.web("#DC2626");
+            else if ("HIGH".equalsIgnoreCase(cat)) dotCol = Color.web("#F97316");
+            else if ("MODERATE".equalsIgnoreCase(cat)) dotCol = Color.web("#EAB308");
+            gc.setFill(dotCol);
             gc.fillOval(px - 5, py - 5, 10, 10);
 
             double lx = px + 9;
@@ -2121,6 +2324,18 @@ public class GeoSenseAuthorityApp extends Application {
             gc.fillRoundRect(lx - 3, ly - 11, Math.min(145, name.length() * 6.5 + 8), 15, 4, 4);
             gc.setFill(Color.web("#0F172A"));
             gc.fillText(name, lx, ly);
+        }
+
+        if (!Double.isNaN(state.selectedLat) && !Double.isNaN(state.selectedLon)) {
+            double sx = w / 2.0 + (lonToTileX(state.selectedLon, zoom) - centerX) * 256.0;
+            double sy = h / 2.0 + (latToTileY(state.selectedLat, zoom) - centerY) * 256.0;
+            if (sx >= 6 && sx <= w - 6 && sy >= 6 && sy <= h - 6) {
+                gc.setStroke(Color.web("#053324"));
+                gc.setLineWidth(2.2);
+                gc.strokeOval(sx - 9, sy - 9, 18, 18);
+                gc.setFill(Color.web("#0D8A5E"));
+                gc.fillOval(sx - 4, sy - 4, 8, 8);
+            }
         }
 
         // OSM Attribution badge

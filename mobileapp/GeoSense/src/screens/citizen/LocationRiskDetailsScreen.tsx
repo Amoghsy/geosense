@@ -13,11 +13,16 @@ import { useApp, formatRelativeTime } from '@/context/AppContext';
 import { geoSenseApi } from '@/services/api';
 
 export function LocationRiskDetailsScreen() {
-  const { navigate, selectedLocation, setLatestAssessmentId } = useApp();
+  const { navigate, selectedLocation, setLatestAssessmentId, dashboardBundle } = useApp();
   const [selectedRange, setSelectedRange] = useState('1–6 Hours');
-  const [riskData, setRiskData] = useState<any | null>(null);
+  const [riskData, setRiskData] = useState<any | null>(dashboardBundle?.risk ?? null);
   const [latestRecord, setLatestRecord] = useState<any | null>(null);
-  const [rainfallData, setRainfallData] = useState<any | null>(null);
+  const [rainfallData, setRainfallData] = useState<any | null>(dashboardBundle?.rainfall ?? null);
+
+  useEffect(() => {
+    if (dashboardBundle?.risk) setRiskData(dashboardBundle.risk);
+    if (dashboardBundle?.rainfall) setRainfallData(dashboardBundle.rainfall);
+  }, [dashboardBundle]);
 
   useEffect(() => {
     let active = true;
@@ -107,7 +112,7 @@ export function LocationRiskDetailsScreen() {
     riskData?.risk_score !== null && riskData?.risk_score !== undefined
       ? `${Math.round(riskData.risk_score)}%`
       : '--';
-  const catDisplay = riskData?.risk_category || 'LOADING';
+  const catDisplay = riskData?.risk_category || 'NO DATA';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>

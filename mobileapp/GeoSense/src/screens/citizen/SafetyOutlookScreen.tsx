@@ -13,11 +13,25 @@ import { useApp, formatRelativeTime } from '@/context/AppContext';
 import { geoSenseApi } from '@/services/api';
 
 export function SafetyOutlookScreen() {
-  const { navigate, selectedLocation } = useApp();
+  const { navigate, selectedLocation, dashboardBundle, isOnline } = useApp();
   const [selectedHorizon, setSelectedHorizon] = useState('Next 6 Hours');
-  const [weather, setWeather] = useState<any | null>(null);
-  const [rainfall, setRainfall] = useState<any | null>(null);
+  const [weather, setWeather] = useState<any | null>(dashboardBundle?.weather ?? null);
+  const [rainfall, setRainfall] = useState<any | null>(dashboardBundle?.rainfall ?? null);
   const [trendPoints, setTrendPoints] = useState<{ label: string; score: number }[]>([]);
+
+  useEffect(() => {
+    if (dashboardBundle?.weather) setWeather(dashboardBundle.weather);
+    if (dashboardBundle?.rainfall) setRainfall(dashboardBundle.rainfall);
+    const tl = dashboardBundle?.trends?.timeline || dashboardBundle?.trends?.trend_points;
+    if (tl?.length) {
+      setTrendPoints(
+        tl.slice(-4).map((p: any, idx: number, arr: any[]) => ({
+          label: idx === arr.length - 1 ? 'Now' : `T-${arr.length - 1 - idx}`,
+          score: Math.round(Number(p.risk_score ?? 0)),
+        }))
+      );
+    }
+  }, [dashboardBundle]);
 
   useEffect(() => {
     let active = true;
@@ -68,7 +82,11 @@ export function SafetyOutlookScreen() {
   const humidity = weather?.relative_humidity_pct;
   const temp = weather?.temperature_c;
   const condition = weather?.weather_condition || 'Live Weather';
-  const updatedStr = weather?.observation_time ? `Updated ${formatRelativeTime(weather.observation_time)}` : 'Live';
+  const updatedStr = weather?.observation_time
+    ? `${isOnline ? 'Updated' : 'Cached'} ${formatRelativeTime(weather.observation_time)}`
+    : isOnline
+    ? 'Live'
+    : 'Offline cache';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>

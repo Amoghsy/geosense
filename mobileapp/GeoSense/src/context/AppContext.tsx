@@ -1,12 +1,38 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  ReactNode,
+} from 'react';
+import { AppState, AppStateStatus } from 'react-native';
+import * as Network from 'expo-network';
 import { geoSenseApi, AuthUser } from '../services/api';
+import {
+  addSavedLocation,
+  CachedLocationBundle,
+  loadIncidentDraft,
+  loadOfflineMapPacks,
+  loadOfflineQueue,
+  loadSavedLocations,
+  loadSelectedLocation,
+  makeLocationKey,
+  OfflineMapPack,
+  QueuedOperation,
+  saveIncidentDraft,
+  saveSelectedLocation,
+  StoredLocation,
+} from '../services/offlineStorage';
+import { getCurrentDeviceLocation } from '../services/locationService';
+import { FreshnessState, refreshService } from '../services/refreshService';
+import { enqueueIncidentReport, flushOfflineQueue } from '../services/offlineQueue';
 
 export type UserRole = 'citizen' | 'officer';
 
 export type ScreenName =
-  // Auth / Portal screens
   | 'login-portal'
-  // Citizen screens
   | 'citizen-home'
   | 'safety-outlook'
   | 'map'
@@ -20,7 +46,6 @@ export type ScreenName =
   | 'alerts'
   | 'profile'
   | 'offline-maps'
-  // Field Officer screens
   | 'officer-login'
   | 'officer-home'
   | 'officer-mission'
@@ -37,6 +62,7 @@ export interface SelectedLocation {
   latitude: number;
   longitude: number;
   locationId?: string;
+  source?: 'device' | 'manual' | 'saved';
 }
 
 export interface IncidentReportDraft {
@@ -53,6 +79,7 @@ export interface IncidentReportDraft {
   accessibility: string;
   peopleAffected: string;
   referenceId?: string;
+  queuedOperationId?: string;
 }
 
 export interface VerificationReport {
@@ -93,6 +120,7 @@ const DEFAULT_LOCATION: SelectedLocation = {
   name: 'Cherrapunji, Meghalaya',
   latitude: 25.2702,
   longitude: 91.7323,
+  source: 'manual',
 };
 
 function createDefaultDraft(loc: SelectedLocation = DEFAULT_LOCATION): IncidentReportDraft {
@@ -122,15 +150,32 @@ interface AppContextType {
   goBack: () => void;
   canGoBack: boolean;
 
+  isOnline: boolean;
   selectedLocation: SelectedLocation;
   setSelectedLocation: (loc: SelectedLocation) => void;
+  deviceLocation: StoredLocation | null;
+  locationPermissionMessage: string | null;
+  savedLocations: StoredLocation[];
+  requestDeviceGpsLocation: (promptIfNeeded?: boolean) => Promise<boolean>;
+  saveCurrentLocation: () => Promise<void>;
+
+  dashboardBundle: CachedLocationBundle | null;
+  freshnessState: FreshnessState;
+  lastRefreshError: string | null;
+  refreshDashboard: (forceLive?: boolean) => Promise<void>;
+
   latestAssessmentId: string | null;
   setLatestAssessmentId: (id: string | null) => void;
 
   incidentDraft: IncidentReportDraft;
   updateIncidentDraft: (data: Partial<IncidentReportDraft>) => void;
   resetIncidentDraft: () => void;
-  submitIncidentToBackend: () => Promise<string>;
+  submitIncidentToBackend: () => Promise<{ id: string; queued: boolean }>;
+
+  offlineQueue: QueuedOperation[];
+  syncOfflineQueueNow: () => Promise<void>;
+  offlinePacks: OfflineMapPack[];
+  refreshOfflinePacks: () => Promise<void>;
 
   verificationReports: VerificationReport[];
   refreshOfficerIncidents: () => Promise<void>;
@@ -160,14 +205,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [portalTab, setPortalTab] = useState<'citizen' | 'officer'>('citizen');
   const [currentScreen, setCurrentScreen] = useState<ScreenName>('login-portal');
   const [history, setHistory] = useState<ScreenName[]>(['login-portal']);
-  const [selectedLocation, setSelectedLocation] = useState<SelectedLocation>(DEFAULT_LOCATION);
+
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [selectedLocation, setSelectedLocationState] = useState<SelectedLocation>(DEFAULT_LOCATION);
+  const [deviceLocation, setDeviceLocation] = useState<StoredLocation | null>(null);
+  const [locationPermissionMessage, setLocationPermissionMessage] = useState<string | null>(null);
+  const [savedLocations, setSavedLocations] = useState<StoredLocation[]>([]);
+
+  const [dashboardBundle, setDashboardBundle] = useState<CachedLocationBundle | null>(null);
+  const [freshnessState, setFreshnessState] = useState<FreshnessState>('initial_loading');
+  const [lastRefreshError, setLastRefreshError] = useState<string | null>(null);
   const [latestAssessmentId, setLatestAssessmentId] = useState<string | null>(null);
+
   const [incidentDraft, setIncidentDraft] = useState<IncidentReportDraft>(() =>
     createDefaultDraft(DEFAULT_LOCATION)
   );
+  const [offlineQueue, setOfflineQueue] = useState<QueuedOperation[]>([]);
+  const [offlinePacks, setOfflinePacks] = useState<OfflineMapPack[]>([]);
   const [verificationReports, setVerificationReports] = useState<VerificationReport[]>([]);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [isRestoringSession, setIsRestoringSession] = useState<boolean>(true);
+
+  const selectedLocationRef = useRef<SelectedLocation>(selectedLocation);
+  selectedLocationRef.current = selectedLocation;
 
   const isLoggedInCitizen = currentUser?.role === 'CITIZEN';
   const isLoggedInOfficer =
@@ -175,40 +235,210 @@ export function AppProvider({ children }: { children: ReactNode }) {
     currentUser?.role === 'AUTHORITY' ||
     currentUser?.role === 'ADMIN';
 
+  const refreshOfflinePacks = useCallback(async () => {
+    const packs = await loadOfflineMapPacks();
+    setOfflinePacks(packs);
+  }, []);
+
+  const syncOfflineQueueNow = useCallback(async () => {
+    const res = await flushOfflineQueue();
+    setOfflineQueue(res.queue);
+  }, []);
+
+  const setSelectedLocation = useCallback((loc: SelectedLocation) => {
+    const normalized: SelectedLocation = {
+      ...loc,
+      source: loc.source || 'manual',
+    };
+    selectedLocationRef.current = normalized;
+    setSelectedLocationState(normalized);
+    saveSelectedLocation({
+      ...normalized,
+      source: normalized.source || 'manual',
+      updatedAt: new Date().toISOString(),
+    }).catch(() => {});
+  }, []);
+
+  const saveCurrentLocation = useCallback(async () => {
+    const loc = selectedLocationRef.current;
+    const next = await addSavedLocation({
+      name: loc.name,
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      locationId: loc.locationId,
+      source: 'saved',
+      updatedAt: new Date().toISOString(),
+    });
+    setSavedLocations(next);
+  }, []);
+
+  const requestDeviceGpsLocation = useCallback(
+    async (promptIfNeeded = true): Promise<boolean> => {
+      const res = await getCurrentDeviceLocation(promptIfNeeded);
+      if (res.ok && res.location) {
+        setDeviceLocation(res.location);
+        setLocationPermissionMessage(null);
+        setSelectedLocation({
+          name: res.location.name,
+          latitude: res.location.latitude,
+          longitude: res.location.longitude,
+          source: 'device',
+        });
+        return true;
+      }
+      setLocationPermissionMessage(res.message);
+      return false;
+    },
+    [setSelectedLocation]
+  );
+
+  const refreshDashboard = useCallback(async (forceLive = false) => {
+    const loc = selectedLocationRef.current;
+    const targetKey = makeLocationKey(loc.latitude, loc.longitude);
+
+    // 1. Immediately load cached assessment for this exact location
+    const cached = await refreshService.loadCachedFirst(loc.latitude, loc.longitude);
+    if (makeLocationKey(selectedLocationRef.current.latitude, selectedLocationRef.current.longitude) !== targetKey) {
+      return;
+    }
+
+    if (cached && cached.risk) {
+      setDashboardBundle(cached);
+      if (cached.assessmentId) setLatestAssessmentId(cached.assessmentId);
+      setFreshnessState('refreshing_with_cache');
+    } else {
+      setDashboardBundle(null);
+      setFreshnessState('initial_loading');
+    }
+    setLastRefreshError(null);
+
+    // 2. Background network refresh (never wipes existing cached risk on error!)
+    const result = await refreshService.refreshLocation(loc.latitude, loc.longitude, loc.name, {
+      forceLive,
+    });
+
+    // Guard against out-of-order responses after location change
+    if (makeLocationKey(selectedLocationRef.current.latitude, selectedLocationRef.current.longitude) !== targetKey) {
+      return;
+    }
+
+    if (result.bundle) {
+      setDashboardBundle(result.bundle);
+      if (result.bundle.assessmentId) {
+        setLatestAssessmentId(result.bundle.assessmentId);
+      }
+    }
+    setFreshnessState(result.freshness);
+    setLastRefreshError(result.errorMessage || null);
+  }, []);
+
+  // Hydrate token, stored location, saved locations, drafts, queue & offline packs on startup
   useEffect(() => {
     let active = true;
-    const restore = async () => {
-      const token = geoSenseApi.getToken();
-      if (!token) {
-        if (active) setIsRestoringSession(false);
-        return;
-      }
+    const bootstrap = async () => {
       try {
-        const user = await geoSenseApi.getMe();
+        const [storedLoc, savedLocs, draft, queue, packs, net] = await Promise.all([
+          loadSelectedLocation(),
+          loadSavedLocations(),
+          loadIncidentDraft(),
+          loadOfflineQueue(),
+          loadOfflineMapPacks(),
+          Network.getNetworkStateAsync().catch(() => ({ isConnected: true, isInternetReachable: true })),
+        ]);
         if (!active) return;
-        setCurrentUser(user);
-        if (user.role === 'CITIZEN') {
-          setRole('citizen');
-          setPortalTab('citizen');
-          setCurrentScreen('citizen-home');
-          setHistory(['citizen-home']);
-        } else {
-          setRole('officer');
-          setPortalTab('officer');
-          setCurrentScreen('officer-home');
-          setHistory(['officer-home']);
+
+        setIsOnline(Boolean(net.isConnected !== false && net.isInternetReachable !== false));
+        if (storedLoc) {
+          selectedLocationRef.current = storedLoc;
+          setSelectedLocationState(storedLoc);
         }
-      } catch {
-        geoSenseApi.setToken(null);
+        setSavedLocations(savedLocs);
+        if (draft) setIncidentDraft(draft);
+        setOfflineQueue(queue);
+        setOfflinePacks(packs);
+
+        const token = await geoSenseApi.hydrateToken();
+        if (token && active) {
+          try {
+            const user = await geoSenseApi.getMe();
+            if (!active) return;
+            setCurrentUser(user);
+            if (user.role === 'CITIZEN') {
+              setRole('citizen');
+              setPortalTab('citizen');
+              setCurrentScreen('citizen-home');
+              setHistory(['citizen-home']);
+            } else {
+              setRole('officer');
+              setPortalTab('officer');
+              setCurrentScreen('officer-home');
+              setHistory(['officer-home']);
+            }
+          } catch {
+            // Keep token if offline; only clear if auth explicitly failed
+          }
+        }
       } finally {
         if (active) setIsRestoringSession(false);
       }
     };
-    restore();
+    bootstrap();
     return () => {
       active = false;
     };
   }, []);
+
+  // Trigger stale-while-revalidate whenever selectedLocation changes
+  useEffect(() => {
+    if (!isRestoringSession) {
+      refreshDashboard(false);
+    }
+  }, [selectedLocation.latitude, selectedLocation.longitude, selectedLocation.name, isRestoringSession, refreshDashboard]);
+
+  // Foreground AppState revalidation + Network polling + configurable periodic refresh
+  useEffect(() => {
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let active = true;
+
+    const checkNetworkAndSync = async () => {
+      try {
+        const net = await Network.getNetworkStateAsync();
+        const online = Boolean(net.isConnected !== false && net.isInternetReachable !== false);
+        if (active) setIsOnline(online);
+        if (online) {
+          await syncOfflineQueueNow();
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    const scheduleNext = () => {
+      if (timerId) clearTimeout(timerId);
+      const delay = refreshService.getBackoffDelayMs(5 * 60 * 1000);
+      timerId = setTimeout(async () => {
+        if (!active) return;
+        await checkNetworkAndSync();
+        await refreshDashboard(false);
+        scheduleNext();
+      }, delay);
+    };
+
+    scheduleNext();
+
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        checkNetworkAndSync();
+        refreshDashboard(false);
+      }
+    });
+
+    return () => {
+      active = false;
+      if (timerId) clearTimeout(timerId);
+      sub.remove();
+    };
+  }, [refreshDashboard, syncOfflineQueueNow]);
 
   const determineTab = (screen: ScreenName): TabName => {
     if (role === 'citizen') {
@@ -255,11 +485,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const updateIncidentDraft = (data: Partial<IncidentReportDraft>) => {
-    setIncidentDraft((prev) => ({ ...prev, ...data }));
+    setIncidentDraft((prev) => {
+      const next = { ...prev, ...data };
+      saveIncidentDraft(next).catch(() => {});
+      return next;
+    });
   };
 
   const resetIncidentDraft = () => {
-    setIncidentDraft(createDefaultDraft(selectedLocation));
+    const fresh = createDefaultDraft(selectedLocation);
+    setIncidentDraft(fresh);
+    saveIncidentDraft(null).catch(() => {});
   };
 
   const mapIncidentToVerification = (inc: any): VerificationReport => {
@@ -309,7 +545,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   };
 
-  const submitIncidentToBackend = async (): Promise<string> => {
+  const submitIncidentToBackend = async (): Promise<{ id: string; queued: boolean }> => {
     if (!geoSenseApi.getToken()) {
       throw new Error('Please sign in before submitting an incident report.');
     }
@@ -325,7 +561,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       categoryMap[incidentDraft.type] ||
       incidentDraft.type.toUpperCase().replace(/\s+/g, '_');
 
-    const res = await geoSenseApi.submitIncident({
+    const payload = {
       incident_category: mappedCategory,
       description:
         incidentDraft.description.trim() ||
@@ -337,9 +573,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
       district: currentUser?.assigned_district || 'East Khasi Hills',
       incident_time: incidentDraft.time || new Date().toISOString(),
       contact_info: currentUser?.phone || undefined,
-    });
-    updateIncidentDraft({ referenceId: res.incident_id });
-    return res.incident_id;
+      photoUri: incidentDraft.photoUri,
+    };
+
+    try {
+      const opId = `op_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const res = await geoSenseApi.submitIncident({ ...payload, client_operation_id: opId });
+      updateIncidentDraft({ referenceId: res.incident_id, queuedOperationId: undefined });
+      saveIncidentDraft(null).catch(() => {});
+      refreshDashboard(false);
+      return { id: res.incident_id, queued: false };
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      // Do not queue permanent 4xx validation/auth errors
+      if (msg.includes('(400)') || msg.includes('(401)') || msg.includes('(403)') || msg.includes('(422)')) {
+        throw err;
+      }
+      const op = await enqueueIncidentReport(payload);
+      setOfflineQueue(await loadOfflineQueue());
+      updateIncidentDraft({ queuedOperationId: op.operationId });
+      return { id: op.operationId, queued: true };
+    }
   };
 
   const loginCitizen = async (identifier: string, password: string) => {
@@ -412,14 +666,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
         navigate,
         goBack,
         canGoBack: history.length > 1,
+        isOnline,
         selectedLocation,
         setSelectedLocation,
+        deviceLocation,
+        locationPermissionMessage,
+        savedLocations,
+        requestDeviceGpsLocation,
+        saveCurrentLocation,
+        dashboardBundle,
+        freshnessState,
+        lastRefreshError,
+        refreshDashboard,
         latestAssessmentId,
         setLatestAssessmentId,
         incidentDraft,
         updateIncidentDraft,
         resetIncidentDraft,
         submitIncidentToBackend,
+        offlineQueue,
+        syncOfflineQueueNow,
+        offlinePacks,
+        refreshOfflinePacks,
         verificationReports,
         refreshOfficerIncidents,
         verifyReport,

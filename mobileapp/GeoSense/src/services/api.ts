@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 
 function resolveDefaultApiBase(): string {
   const envUrl =
@@ -50,12 +51,18 @@ function readStoredToken(): string | null {
 
 function writeStoredToken(token: string | null) {
   try {
-    if (typeof globalThis !== 'undefined' && (globalThis as any).localStorage) {
+    if (Platform.OS === 'web' && typeof globalThis !== 'undefined' && (globalThis as any).localStorage) {
       if (token) {
         (globalThis as any).localStorage.setItem(TOKEN_STORAGE_KEY, token);
       } else {
         (globalThis as any).localStorage.removeItem(TOKEN_STORAGE_KEY);
       }
+      return;
+    }
+    if (token) {
+      SecureStore.setItemAsync(TOKEN_STORAGE_KEY, token).catch(() => {});
+    } else {
+      SecureStore.deleteItemAsync(TOKEN_STORAGE_KEY).catch(() => {});
     }
   } catch {
     // ignore storage errors
@@ -96,7 +103,22 @@ class GeoSenseApiClient {
     return this.token;
   }
 
-  private async request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  async hydrateToken(): Promise<string | null> {
+    if (this.token) return this.token;
+    if (Platform.OS === 'web') {
+      this.token = readStoredToken();
+      return this.token;
+    }
+    try {
+      const stored = await SecureStore.getItemAsync(TOKEN_STORAGE_KEY);
+      if (stored) this.token = stored;
+    } catch {
+      // ignore secure store errors
+    }
+    return this.token;
+  }
+
+  private async request<T>(path: string, options: RequestInit & { signal?: AbortSignal } = {}): Promise<T> {
     const headers: Record<string, string> = {
       ...(options.headers as Record<string, string> | undefined),
     };
@@ -108,6 +130,15 @@ class GeoSenseApiClient {
     }
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const externalSignal = options.signal;
+    const onExternalAbort = () => controller?.abort();
+    if (externalSignal && controller) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
     const timeoutId = controller ? setTimeout(() => controller.abort(), 20000) : null;
 
     let res: Response;
@@ -119,11 +150,17 @@ class GeoSenseApiClient {
       });
     } catch (err: any) {
       if (err?.name === 'AbortError') {
+        if (externalSignal?.aborted) {
+          throw new Error('Request cancelled due to location change.');
+        }
         throw new Error('Request timed out (20s). Check backend connection and retry.');
       }
       throw err;
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
     }
 
     let data: any = null;
@@ -184,37 +221,48 @@ class GeoSenseApiClient {
   async getCitizenDashboard(
     latitude = 25.2702,
     longitude = 91.7323,
-    locationName = 'Cherrapunji, Meghalaya'
+    locationName = 'Cherrapunji, Meghalaya',
+    options?: { preferCached?: boolean; signal?: AbortSignal }
   ) {
-    return this.request<any>(
-      `/citizen/dashboard?latitude=${latitude}&longitude=${longitude}&location_name=${encodeURIComponent(locationName)}`
-    );
+    const q = new URLSearchParams({
+      latitude: String(latitude),
+      longitude: String(longitude),
+      location_name: locationName,
+    });
+    if (options?.preferCached) q.set('prefer_cached', 'true');
+    return this.request<any>(`/citizen/dashboard?${q.toString()}`, { signal: options?.signal });
   }
 
-  async getCitizenRisk(latitude: number, longitude: number, locationName?: string) {
+  async getCitizenRisk(
+    latitude: number,
+    longitude: number,
+    locationName?: string,
+    options?: { preferCached?: boolean; signal?: AbortSignal }
+  ) {
     const q = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) });
     if (locationName) q.set('location_name', locationName);
-    return this.request<any>(`/citizen/risk?${q.toString()}`);
+    if (options?.preferCached) q.set('prefer_cached', 'true');
+    return this.request<any>(`/citizen/risk?${q.toString()}`, { signal: options?.signal });
   }
 
-  async getCurrentWeather(latitude: number, longitude: number, locationId?: string) {
+  async getCurrentWeather(latitude: number, longitude: number, locationId?: string, signal?: AbortSignal) {
     const q = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) });
     if (locationId) q.set('location_id', locationId);
-    return this.request<any>(`/weather/current?${q.toString()}`);
+    return this.request<any>(`/weather/current?${q.toString()}`, { signal });
   }
 
-  async getRainfallIndicators(latitude: number, longitude: number, locationId?: string) {
+  async getRainfallIndicators(latitude: number, longitude: number, locationId?: string, signal?: AbortSignal) {
     const q = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) });
     if (locationId) q.set('location_id', locationId);
-    return this.request<any>(`/weather/rainfall?${q.toString()}`);
+    return this.request<any>(`/weather/rainfall?${q.toString()}`, { signal });
   }
 
-  async getLatestRisk(locationId: string) {
-    return this.request<any>(`/risk/${encodeURIComponent(locationId)}`);
+  async getLatestRisk(locationId: string, signal?: AbortSignal) {
+    return this.request<any>(`/risk/${encodeURIComponent(locationId)}`, { signal });
   }
 
-  async getLocationTrends(locationId: string) {
-    return this.request<any>(`/risk/${encodeURIComponent(locationId)}/trends`);
+  async getLocationTrends(locationId: string, signal?: AbortSignal) {
+    return this.request<any>(`/risk/${encodeURIComponent(locationId)}/trends`, { signal });
   }
 
   async getRiskExplanation(assessmentId: string) {
@@ -244,6 +292,12 @@ class GeoSenseApiClient {
     const q = new URLSearchParams({ limit: String(limit) });
     if (state) q.set('state', state);
     return this.request<any>(`/gis/hotspots?${q.toString()}`);
+  }
+
+  async getOfflinePack(latitude: number, longitude: number, radiusKm = 15) {
+    return this.request<any>(
+      `/gis/offline-pack?latitude=${latitude}&longitude=${longitude}&radius_km=${radiusKm}`
+    );
   }
 
   // ---- Nearby Resources ----
@@ -290,6 +344,8 @@ class GeoSenseApiClient {
     district?: string;
     incident_time?: string;
     contact_info?: string;
+    client_operation_id?: string;
+    photoUri?: string;
   }) {
     const form = new FormData();
     form.append('incident_category', payload.incident_category);
@@ -301,6 +357,17 @@ class GeoSenseApiClient {
     if (payload.district) form.append('district', payload.district);
     if (payload.incident_time) form.append('incident_time', payload.incident_time);
     if (payload.contact_info) form.append('contact_info', payload.contact_info);
+    if (payload.client_operation_id) form.append('client_operation_id', payload.client_operation_id);
+    if (payload.photoUri) {
+      const filename = payload.photoUri.split('/').pop() || 'incident.jpg';
+      const ext = filename.split('.').pop()?.toLowerCase() || 'jpg';
+      const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
+      form.append('photo', {
+        uri: payload.photoUri,
+        name: filename,
+        type: mime,
+      } as any);
+    }
 
     return this.request<{ success: boolean; incident_id: string; status: string; created_at: string }>(
       '/incidents',
