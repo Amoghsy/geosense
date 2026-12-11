@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { HeaderBar } from '@/components/HeaderBar';
+import { LocationSwitcherModal } from '@/components/LocationSwitcherModal';
 import { useApp } from '@/context/AppContext';
 import { geoSenseApi } from '@/services/api';
 
@@ -29,6 +30,7 @@ const CATEGORY_TO_API: Record<string, string | undefined> = {
 
 export function NearbyResourcesScreen() {
   const { navigate, selectedLocation } = useApp();
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [radiusKm, setRadiusKm] = useState<number>(50);
@@ -126,7 +128,7 @@ export function NearbyResourcesScreen() {
 
   const openDirections = async (lat?: number, lon?: number) => {
     if (lat === undefined || lon === undefined) {
-      navigate('evacuation');
+      navigate('map');
       return;
     }
     const url =
@@ -138,7 +140,7 @@ export function NearbyResourcesScreen() {
     try {
       await Linking.openURL(url);
     } catch {
-      navigate('evacuation');
+      navigate('map');
     }
   };
 
@@ -150,7 +152,7 @@ export function NearbyResourcesScreen() {
       <View style={styles.locationBar}>
         <TouchableOpacity
           style={styles.locationSelector}
-          onPress={() => navigate('map')}
+          onPress={() => setSwitcherOpen(true)}
           activeOpacity={0.7}>
           <Ionicons name="location-outline" size={18} color="#00875A" />
           <Text style={styles.locationText}>{selectedLocation.name}</Text>
@@ -301,6 +303,8 @@ export function NearbyResourcesScreen() {
           </View>
         ))}
       </ScrollView>
+
+      <LocationSwitcherModal visible={switcherOpen} onClose={() => setSwitcherOpen(false)} />
     </SafeAreaView>
   );
 }

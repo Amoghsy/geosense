@@ -56,7 +56,7 @@ export function LiveRiskMapScreen() {
         const [hsRes, resRes] = await Promise.all([
           geoSenseApi.getRiskHotspots(25).catch(() => ({ hotspots: [] })),
           geoSenseApi
-            .getNearbyVerifiedResources(selectedLocation.latitude, selectedLocation.longitude, 30)
+            .getNearbyVerifiedResources(selectedLocation.latitude, selectedLocation.longitude, 100)
             .catch(() => ({ resources: [] })),
         ]);
         if (!active) return;
@@ -117,7 +117,16 @@ export function LiveRiskMapScreen() {
       }
     }
     if (activeLayer === 'resources' || activeLayer === 'risk') {
-      for (const r of resources.slice(0, 12)) {
+      const q = searchQuery.trim().toLowerCase();
+      const filteredRes = q
+        ? resources.filter(
+            (r) =>
+              String(r.resource_name || '').toLowerCase().includes(q) ||
+              String(r.resource_type || '').toLowerCase().includes(q) ||
+              String(r.district || '').toLowerCase().includes(q)
+          )
+        : resources;
+      for (const r of filteredRes.slice(0, 20)) {
         if (r.latitude === undefined || r.longitude === undefined) continue;
         list.push({
           id: `res-${r.resource_id}`,
@@ -322,6 +331,7 @@ const styles = StyleSheet.create({
   searchRow: { flexDirection: 'row', gap: 8, marginBottom: 10, alignItems: 'center' },
   searchBar: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
@@ -332,7 +342,7 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     gap: 8,
   },
-  searchInput: { flex: 1, fontSize: 13, color: '#0F172A' },
+  searchInput: { flex: 1, minWidth: 0, fontSize: 13, color: '#0F172A' },
   gpsBtn: {
     width: 42,
     height: 42,

@@ -20,6 +20,41 @@ export async function checkForegroundLocationPermission(): Promise<'granted' | '
   }
 }
 
+export async function reverseGeocodeCoords(latitude: number, longitude: number): Promise<string | null> {
+  try {
+    const geo = await Location.reverseGeocodeAsync({ latitude, longitude });
+    if (geo && geo.length > 0) {
+      const g = geo[0];
+      const parts = [g.city || g.subregion || g.district || g.name, g.region].filter(Boolean);
+      if (parts.length > 0) {
+        return parts.join(', ');
+      }
+    }
+  } catch {
+    // ignore native geocoder errors
+  }
+  try {
+    const resp = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&zoom=12`,
+      { headers: { 'User-Agent': 'GeoSense-Mobile/1.0' } }
+    );
+    if (resp.ok) {
+      const data = await resp.json();
+      const addr = data?.address || {};
+      const city = addr.village || addr.town || addr.city || addr.county || addr.state_district;
+      const state = addr.state;
+      const parts = [city, state].filter(Boolean);
+      if (parts.length > 0) return parts.join(', ');
+      if (data?.display_name) {
+        return String(data.display_name).split(',').slice(0, 2).join(',').trim();
+      }
+    }
+  } catch {
+    // ignore offline/network errors
+  }
+  return null;
+}
+
 export async function getCurrentDeviceLocation(promptIfNeeded = true): Promise<DeviceLocationResult> {
   try {
     if (Platform.OS !== 'web') {

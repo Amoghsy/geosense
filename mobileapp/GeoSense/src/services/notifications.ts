@@ -24,6 +24,6 @@ export function resolveAlertDeepLink(alertType?: string, role: 'citizen' | 'offi
     return 'officer-alerts';
   }
   if (alertType === 'HEAVY_RAINFALL') return 'safety-outlook';
-  if (alertType === 'VERIFIED_INCIDENT') return 'evacuation';
+  if (alertType === 'VERIFIED_INCIDENT') return 'map';
   return 'alerts';
 }

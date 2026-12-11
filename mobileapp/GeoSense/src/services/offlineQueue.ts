@@ -52,7 +52,7 @@ export async function enqueueIncidentReport(payload: {
   return op;
 }
 
-export async function flushOfflineQueue(): Promise<{
+export async function flushOfflineQueue(forceRetry = false): Promise<{
   synced: number;
   failed: number;
   remaining: number;
@@ -78,7 +78,7 @@ export async function flushOfflineQueue(): Promise<{
       updated.push(item);
       continue;
     }
-    if (item.status === 'failed' || (item.nextRetryAt && item.nextRetryAt > now)) {
+    if (item.status === 'failed' || (!forceRetry && item.nextRetryAt && item.nextRetryAt > now)) {
       if (item.status === 'failed') failed++;
       updated.push(item);
       continue;
@@ -98,7 +98,14 @@ export async function flushOfflineQueue(): Promise<{
       });
     } catch (err: any) {
       const msg = err?.message || 'Sync error';
-      if (isPermanentError(msg)) {
+      if (msg.includes('(409)') || msg.toLowerCase().includes('duplicate')) {
+        synced++;
+        updated.push({
+          ...item,
+          status: 'synced',
+          lastError: undefined,
+        });
+      } else if (isPermanentError(msg)) {
         failed++;
         updated.push({
           ...item,
@@ -126,4 +133,11 @@ export async function flushOfflineQueue(): Promise<{
     remaining: updated.filter((q) => q.status === 'queued').length,
     queue: updated,
   };
+}
+
+export async function clearFailedQueueItems(): Promise<QueuedOperation[]> {
+  const queue = await loadOfflineQueue();
+  const next = queue.filter((q) => q.status !== 'failed');
+  await saveOfflineQueue(next);
+  return next;
 }

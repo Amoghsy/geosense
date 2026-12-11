@@ -8,10 +8,9 @@ import {
 } from './offlineStorage';
 
 export const DEFAULT_TILE_TEMPLATE =
-  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_OFFLINE_TILE_URL?.trim()) ||
-  'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_OFFLINE_TILE_URL?.trim()) || '';
 
-export const DEFAULT_TILE_ATTRIBUTION = '© OpenStreetMap contributors © CARTO';
+export const DEFAULT_TILE_ATTRIBUTION = '© OpenStreetMap contributors';
 export const MAX_TILES_PER_PACK = 120;
 const WEB_TILE_CACHE = 'geosense_offline_tiles_v1';
 
@@ -66,7 +65,8 @@ export function computeTilesForRegion(
 }
 
 export function buildTileUrl(z: number, x: number, y: number): string {
-  return DEFAULT_TILE_TEMPLATE.replace('{z}', String(z))
+  const template = DEFAULT_TILE_TEMPLATE || `${geoSenseApi.getBaseUrl()}/gis/tiles/{z}/{x}/{y}.png`;
+  return template.replace('{z}', String(z))
     .replace('{x}', String(x))
     .replace('{y}', String(y));
 }
@@ -142,7 +142,9 @@ async function downloadSingleTile(z: number, x: number, y: number): Promise<numb
   if (existing.exists && typeof (existing as any).size === 'number' && (existing as any).size > 0) {
     return (existing as any).size;
   }
-  const res = await FileSystem.downloadAsync(url, localPath);
+  const res = await FileSystem.downloadAsync(url, localPath, {
+    headers: { 'User-Agent': 'GeoSense-Mobile/1.0' },
+  });
   if (res.status !== 200) {
     throw new Error(`Tile HTTP ${res.status}`);
   }
@@ -195,7 +197,7 @@ export async function downloadOfflineRegionPack(params: {
     totalBytes: prev?.status === 'paused' ? prev.totalBytes : 0,
     status: 'downloading',
     attribution: DEFAULT_TILE_ATTRIBUTION,
-    tileProvider: 'CARTO Voyager',
+    tileProvider: 'OpenStreetMap',
     createdAt: prev?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     gisPackData: prev?.gisPackData,

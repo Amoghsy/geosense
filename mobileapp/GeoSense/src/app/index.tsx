@@ -12,7 +12,6 @@ import { SafetyOutlookScreen } from '@/screens/citizen/SafetyOutlookScreen';
 import { LiveRiskMapScreen } from '@/screens/citizen/LiveRiskMapScreen';
 import { LocationRiskDetailsScreen } from '@/screens/citizen/LocationRiskDetailsScreen';
 import { UnderstandRiskScreen } from '@/screens/citizen/UnderstandRiskScreen';
-import { EvacuationGuidanceScreen } from '@/screens/citizen/EvacuationGuidanceScreen';
 import { NearbyResourcesScreen } from '@/screens/citizen/NearbyResourcesScreen';
 import { ReportIncidentStep1Screen } from '@/screens/citizen/ReportIncidentStep1Screen';
 import { ReportIncidentStep2Screen } from '@/screens/citizen/ReportIncidentStep2Screen';
@@ -51,8 +50,6 @@ export default function AppMain() {
         return <LocationRiskDetailsScreen />;
       case 'understand-risk':
         return <UnderstandRiskScreen />;
-      case 'evacuation':
-        return <EvacuationGuidanceScreen />;
       case 'resources':
         return <NearbyResourcesScreen />;
       case 'report-incident-1':

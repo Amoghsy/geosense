@@ -141,13 +141,13 @@ export function UnderstandRiskScreen() {
           ))}
         </View>
 
-        {/* View evacuation guidance button */}
+        {/* View nearby shelters & resources button */}
         <TouchableOpacity
           style={styles.evacButton}
-          onPress={() => navigate('evacuation')}
+          onPress={() => navigate('resources')}
           activeOpacity={0.85}>
           <Feather name="navigation" size={18} color="#FFFFFF" />
-          <Text style={styles.evacButtonText}>View evacuation guidance</Text>
+          <Text style={styles.evacButtonText}>View nearby shelters & resources</Text>
         </TouchableOpacity>
 
       </ScrollView>

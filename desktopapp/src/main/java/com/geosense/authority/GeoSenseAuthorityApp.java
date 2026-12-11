@@ -514,6 +514,7 @@ public class GeoSenseAuthorityApp extends Application {
         // Left: GIS Map Card
         VBox mapCard = new VBox(10);
         mapCard.setStyle(CARD_STYLE);
+        mapCard.setMinWidth(0);
         HBox.setHgrow(mapCard, Priority.ALWAYS);
         Label mTitle = new Label("Landslide risk map");
         mTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
@@ -2077,15 +2078,25 @@ public class GeoSenseAuthorityApp extends Application {
     private Node wrapInteractiveOsmMap(Canvas canvas, MapState state, double heightPx,
                                        java.util.function.BiConsumer<Double, Double> onPickCoord) {
         StackPane container = new StackPane();
-        container.setMinHeight(heightPx);
+        container.setMinSize(0, heightPx);
         container.setPrefHeight(heightPx);
         container.setMaxWidth(Double.MAX_VALUE);
         container.setStyle("-fx-background-color: #E2EAE5; -fx-background-radius: 10; -fx-border-color: #CBD5E1; -fx-border-radius: 10;");
 
+        Pane canvasHost = new Pane(canvas);
+        canvasHost.setMinSize(0, heightPx);
+        canvasHost.setPrefSize(100, heightPx);
+        canvasHost.setMaxSize(Double.MAX_VALUE, heightPx);
+        canvas.setManaged(false);
         canvas.setHeight(heightPx);
-        canvas.widthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
-                () -> Math.max(320.0, container.getWidth() - 2), container.widthProperty()));
-        canvas.widthProperty().addListener((o, ov, nv) -> drawMapCanvas(canvas, state, lastHotspots));
+        canvasHost.widthProperty().addListener((o, ov, nv) -> {
+            double newW = Math.max(200.0, nv.doubleValue());
+            if (Math.abs(newW - canvas.getWidth()) > 1.0) {
+                canvas.setWidth(newW);
+                canvas.setHeight(heightPx);
+                drawMapCanvas(canvas, state, lastHotspots);
+            }
+        });
 
         Label statusPill = new Label(state.selectedInfo);
         statusPill.setStyle("-fx-background-color: rgba(255,255,255,0.92); -fx-text-fill: #0F172A; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 4 10; -fx-background-radius: 6; -fx-border-color: #CBD5E1; -fx-border-radius: 6;");
@@ -2188,7 +2199,7 @@ public class GeoSenseAuthorityApp extends Application {
         StackPane.setMargin(zoomBar, new Insets(8, 0, 0, 8));
         StackPane.setAlignment(statusPill, Pos.BOTTOM_LEFT);
         StackPane.setMargin(statusPill, new Insets(0, 0, 8, 8));
-        container.getChildren().addAll(canvas, zoomBar, statusPill);
+        container.getChildren().addAll(canvasHost, zoomBar, statusPill);
         drawMapCanvas(canvas, state, lastHotspots);
         return container;
     }

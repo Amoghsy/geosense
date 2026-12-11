@@ -236,9 +236,39 @@ async def get_offline_pack(
         "resources": resources.get("resources", []),
         "alerts": alerts,
         "tile_policy": {
-            "provider": "CARTO Voyager (or self-hosted tile URL via EXPO_PUBLIC_OFFLINE_TILE_URL)",
-            "attribution": "© OpenStreetMap contributors © CARTO",
+            "provider": "OpenStreetMap via GeoSense Backend Tile Cache (/gis/tiles/{z}/{x}/{y}.png)",
+            "attribution": "© OpenStreetMap contributors",
             "min_zoom": 9,
             "max_zoom": 12,
         },
     }
+
+
+@router.get("/tiles/{z}/{x}/{y}.png", summary="Cached OpenStreetMap Tile Proxy")
+async def get_osm_tile(z: int, x: int, y: int):
+    import httpx
+    from fastapi.responses import Response
+
+    if z < 4 or z > 16 or x < 0 or y < 0 or x >= (1 << z) or y >= (1 << z):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid tile coordinates.")
+
+    cache_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "tile_cache", str(z), str(x))
+    cache_path = os.path.join(cache_dir, f"{y}.png")
+    if os.path.isfile(cache_path):
+        with open(cache_path, "rb") as f:
+            return Response(content=f.read(), media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
+
+    url = f"https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(url, headers={"User-Agent": "GeoSense-Backend/1.0 (academic-landslide-risk-app)"})
+            if resp.status_code == 200 and resp.content:
+                os.makedirs(cache_dir, exist_ok=True)
+                with open(cache_path, "wb") as f:
+                    f.write(resp.content)
+                return Response(content=resp.content, media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Tile upstream returned {resp.status_code}")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Tile fetch failed: {exc}")

@@ -16,6 +16,7 @@ import {
 } from '@expo/vector-icons';
 import { useApp, formatRelativeTime } from '@/context/AppContext';
 import { HeaderBar } from '@/components/HeaderBar';
+import { LocationSwitcherModal } from '@/components/LocationSwitcherModal';
 
 function getRiskCardColors(category?: string | null, hasRisk?: boolean) {
   if (!hasRisk || !category || category === 'DATA UNAVAILABLE') {
@@ -44,10 +45,12 @@ export function CitizenHomeScreen() {
     refreshDashboard,
     offlineQueue,
     syncOfflineQueueNow,
+    dismissFailedQueue,
   } = useApp();
 
   const [selectedHorizon, setSelectedHorizon] = useState<'Current Risk' | 'Next 6 Hours' | 'Next 24 Hours'>('Next 6 Hours');
   const [refreshingPull, setRefreshingPull] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
 
   const risk = dashboardBundle?.risk;
   const hasValidRisk =
@@ -97,8 +100,14 @@ export function CitizenHomeScreen() {
   };
 
   // Forecast rainfall for selected horizon from real backend windows
-  const fcWindows = risk?.forecast_windows || dashboardBundle?.rainfall?.forecast_windows || {};
-  const obsWindows = risk?.observed_windows || dashboardBundle?.rainfall?.observed_windows || {};
+  const fcWindows =
+    risk?.forecast_windows && Object.keys(risk.forecast_windows).length > 0
+      ? risk.forecast_windows
+      : dashboardBundle?.rainfall?.forecast_windows || {};
+  const obsWindows =
+    risk?.observed_windows && Object.keys(risk.observed_windows).length > 0
+      ? risk.observed_windows
+      : dashboardBundle?.rainfall?.observed_windows || {};
   const obs24 = risk?.recent_rainfall_24h_mm ?? obsWindows?.['24h']?.rainfall_mm;
   const fc6 = fcWindows?.next_6h?.rainfall_mm;
   const fc24 = risk?.forecast_rainfall_24h_mm ?? fcWindows?.next_24h?.rainfall_mm;
@@ -121,7 +130,8 @@ export function CitizenHomeScreen() {
 
   const sat = dashboardBundle?.latestSatelliteDetection;
   const susc = dashboardBundle?.latestSusceptibility;
-  const pendingQueueCount = offlineQueue.filter((q) => q.status === 'queued' || q.status === 'failed').length;
+  const queuedCount = offlineQueue.filter((q) => q.status === 'queued').length;
+  const failedItems = offlineQueue.filter((q) => q.status === 'failed');
   const isGpsActive =
     deviceLocation &&
     Math.abs(deviceLocation.latitude - selectedLocation.latitude) < 0.001 &&
@@ -147,7 +157,7 @@ export function CitizenHomeScreen() {
           <View style={styles.locationRow}>
             <TouchableOpacity
               style={styles.locationSelector}
-              onPress={() => navigate('map')}
+              onPress={() => setSwitcherOpen(true)}
               activeOpacity={0.7}>
               <Ionicons name="location-outline" size={18} color="#00875A" />
               <View>
@@ -184,11 +194,19 @@ export function CitizenHomeScreen() {
         )}
 
         {/* Pending Offline Queue Banner */}
-        {pendingQueueCount > 0 && (
-          <TouchableOpacity style={styles.queueBanner} onPress={syncOfflineQueueNow} activeOpacity={0.8}>
+        {queuedCount > 0 && (
+          <TouchableOpacity style={styles.queueBanner} onPress={() => syncOfflineQueueNow(true)} activeOpacity={0.8}>
             <Feather name="upload-cloud" size={16} color="#065F46" />
             <Text style={styles.queueBannerText}>
-              {pendingQueueCount} queued report{pendingQueueCount > 1 ? 's' : ''} waiting to sync. Tap to retry.
+              {queuedCount} queued report{queuedCount > 1 ? 's' : ''} waiting to sync. Tap to sync now.
+            </Text>
+          </TouchableOpacity>
+        )}
+        {failedItems.length > 0 && (
+          <TouchableOpacity style={styles.offlineNotice} onPress={dismissFailedQueue} activeOpacity={0.8}>
+            <Feather name="alert-circle" size={16} color="#B45309" />
+            <Text style={styles.offlineNoticeText}>
+              {failedItems.length} queued report could not sync: {failedItems[0].lastError || 'Validation error'}. Tap to dismiss.
             </Text>
           </TouchableOpacity>
         )}
@@ -250,11 +268,6 @@ export function CitizenHomeScreen() {
             <Text style={styles.actionLabel}>Offline Maps</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.actionCard} onPress={() => navigate('evacuation')} activeOpacity={0.75}>
-            <View style={styles.actionIconBox}><MaterialCommunityIcons name="call-split" size={24} color="#00875A" /></View>
-            <Text style={styles.actionLabel}>Evacuation</Text>
-          </TouchableOpacity>
-
           <TouchableOpacity style={styles.actionCard} onPress={() => navigate('report-incident-1')} activeOpacity={0.75}>
             <View style={styles.actionIconBox}><Feather name="camera" size={24} color="#00875A" /></View>
             <Text style={styles.actionLabel}>Report Incident</Text>
@@ -268,6 +281,11 @@ export function CitizenHomeScreen() {
           <TouchableOpacity style={styles.actionCard} onPress={() => navigate('safety-outlook')} activeOpacity={0.75}>
             <View style={styles.actionIconBox}><Feather name="cloud-rain" size={24} color="#00875A" /></View>
             <Text style={styles.actionLabel}>Weather</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.actionCard} onPress={() => navigate('alerts')} activeOpacity={0.75}>
+            <View style={styles.actionIconBox}><Feather name="bell" size={24} color="#00875A" /></View>
+            <Text style={styles.actionLabel}>Alerts</Text>
           </TouchableOpacity>
         </View>
 
@@ -314,12 +332,16 @@ export function CitizenHomeScreen() {
           {sat ? (
             <View style={styles.evidenceBody}>
               <Text style={styles.evidenceLine}>
-                Scene: {sat.scene_id || sat.result_id || 'Uploaded GeoTIFF'}
+                Scene: {sat.scene_metadata?.scene_id || sat.scene_id || sat.result_id || 'Uploaded GeoTIFF'}
               </Text>
               <Text style={styles.evidenceSub}>
-                Status: {sat.status || 'COMPLETED'} · Affected area:{' '}
-                {sat.affected_area_pct !== undefined ? `${Number(sat.affected_area_pct).toFixed(2)}%` : 'N/A'}
-                {sat.acquisition_date ? ` · ${sat.acquisition_date.slice(0, 10)}` : ''}
+                Status: {sat.status || 'completed'} · Affected area:{' '}
+                {(sat.detection?.landslide_percentage ?? sat.affected_area_pct) !== undefined
+                  ? `${Number(sat.detection?.landslide_percentage ?? sat.affected_area_pct).toFixed(2)}%`
+                  : 'N/A'}
+                {(sat.scene_metadata?.acquisition_date || sat.acquisition_date || sat.timestamp)
+                  ? ` · ${String(sat.scene_metadata?.acquisition_date || sat.acquisition_date || sat.timestamp).slice(0, 10)}`
+                  : ''}
               </Text>
             </View>
           ) : (
@@ -352,6 +374,8 @@ export function CitizenHomeScreen() {
           </Text>
         </View>
       </ScrollView>
+
+      <LocationSwitcherModal visible={switcherOpen} onClose={() => setSwitcherOpen(false)} />
     </SafeAreaView>
   );
 }
@@ -446,16 +470,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 12,
+    rowGap: 12,
     marginBottom: 22,
   },
   actionCard: {
-    width: '31%',
+    width: '31.5%',
+    minHeight: 106,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     paddingVertical: 14,
     paddingHorizontal: 8,
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },

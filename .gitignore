@@ -76,6 +76,7 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 backend/results/*
 !backend/results/.gitkeep
+backend/app/data/tile_cache/
 backend/tests/*.tif
 backend/tests/*.tiff
 backend/tests/*.h5

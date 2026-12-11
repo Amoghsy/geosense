@@ -24,7 +24,7 @@ interface DisplayAlert {
   icon: React.ReactNode;
   iconBg: string;
   isUnread: boolean;
-  targetScreen: 'location-details' | 'safety-outlook' | 'evacuation';
+  targetScreen: 'location-details' | 'safety-outlook' | 'map' | 'resources';
 }
 
 export function AlertsScreen() {
@@ -39,7 +39,7 @@ export function AlertsScreen() {
     const titleUpper = title.toUpperCase();
 
     let category = 'Advisory';
-    let targetScreen: DisplayAlert['targetScreen'] = 'evacuation';
+    let targetScreen: DisplayAlert['targetScreen'] = 'resources';
     let iconBg = '#D1FAE5';
     let titleColor = '#059669';
     let icon: React.ReactNode = <MaterialCommunityIcons name="call-split" size={22} color="#059669" />;
@@ -58,7 +58,7 @@ export function AlertsScreen() {
       icon = <Feather name="cloud-rain" size={22} color="#D97706" />;
     } else if (titleUpper.includes('ROAD') || titleUpper.includes('BLOCK')) {
       category = 'Road Updates';
-      targetScreen = 'evacuation';
+      targetScreen = 'map';
       iconBg = '#FFEDD5';
       titleColor = '#EA580C';
       icon = <MaterialCommunityIcons name="road-variant" size={22} color="#EA580C" />;
@@ -97,7 +97,10 @@ export function AlertsScreen() {
         if (notifs.length > 0) {
           setAlerts(notifs);
         } else {
-          setAlerts((alertRes?.alerts || []).map((a: any) => mapBackendItem(a, false)));
+          const publishedAlerts = (alertRes?.alerts || []).filter(
+            (a: any) => String(a.status || '').toUpperCase() === 'PUBLISHED'
+          );
+          setAlerts(publishedAlerts.map((a: any) => mapBackendItem(a, false)));
         }
       } finally {
         if (active) setLoading(false);

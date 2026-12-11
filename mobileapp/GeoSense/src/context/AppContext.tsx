@@ -25,9 +25,9 @@ import {
   saveSelectedLocation,
   StoredLocation,
 } from '../services/offlineStorage';
-import { getCurrentDeviceLocation } from '../services/locationService';
+import { getCurrentDeviceLocation, reverseGeocodeCoords } from '../services/locationService';
 import { FreshnessState, refreshService } from '../services/refreshService';
-import { enqueueIncidentReport, flushOfflineQueue } from '../services/offlineQueue';
+import { enqueueIncidentReport, flushOfflineQueue, clearFailedQueueItems } from '../services/offlineQueue';
 
 export type UserRole = 'citizen' | 'officer';
 
@@ -38,7 +38,6 @@ export type ScreenName =
   | 'map'
   | 'location-details'
   | 'understand-risk'
-  | 'evacuation'
   | 'resources'
   | 'report-incident-1'
   | 'report-incident-2'
@@ -173,7 +172,8 @@ interface AppContextType {
   submitIncidentToBackend: () => Promise<{ id: string; queued: boolean }>;
 
   offlineQueue: QueuedOperation[];
-  syncOfflineQueueNow: () => Promise<void>;
+  syncOfflineQueueNow: (forceRetry?: boolean) => Promise<void>;
+  dismissFailedQueue: () => Promise<void>;
   offlinePacks: OfflineMapPack[];
   refreshOfflinePacks: () => Promise<void>;
 
@@ -240,9 +240,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setOfflinePacks(packs);
   }, []);
 
-  const syncOfflineQueueNow = useCallback(async () => {
-    const res = await flushOfflineQueue();
+  const syncOfflineQueueNow = useCallback(async (forceRetry = false) => {
+    const res = await flushOfflineQueue(forceRetry);
     setOfflineQueue(res.queue);
+  }, []);
+
+  const dismissFailedQueue = useCallback(async () => {
+    const next = await clearFailedQueueItems();
+    setOfflineQueue(next);
   }, []);
 
   const setSelectedLocation = useCallback((loc: SelectedLocation) => {
@@ -257,6 +262,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       source: normalized.source || 'manual',
       updatedAt: new Date().toISOString(),
     }).catch(() => {});
+
+    const looksLikeCoords = !loc.name || /°\s*[NS]/.test(loc.name);
+    if (looksLikeCoords) {
+      const targetKey = makeLocationKey(loc.latitude, loc.longitude);
+      reverseGeocodeCoords(loc.latitude, loc.longitude).then((resolvedName) => {
+        if (
+          resolvedName &&
+          makeLocationKey(selectedLocationRef.current.latitude, selectedLocationRef.current.longitude) === targetKey
+        ) {
+          const updatedLoc: SelectedLocation = { ...selectedLocationRef.current, name: resolvedName };
+          selectedLocationRef.current = updatedLoc;
+          setSelectedLocationState(updatedLoc);
+          saveSelectedLocation({
+            ...updatedLoc,
+            source: updatedLoc.source || 'manual',
+            updatedAt: new Date().toISOString(),
+          }).catch(() => {});
+        }
+      });
+    }
   }, []);
 
   const saveCurrentLocation = useCallback(async () => {
@@ -351,6 +376,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (storedLoc) {
           selectedLocationRef.current = storedLoc;
           setSelectedLocationState(storedLoc);
+          if (!storedLoc.name || /°\s*[NS]/.test(storedLoc.name)) {
+            reverseGeocodeCoords(storedLoc.latitude, storedLoc.longitude).then((resolved) => {
+              if (resolved && active) {
+                const updated = { ...storedLoc, name: resolved };
+                selectedLocationRef.current = updated;
+                setSelectedLocationState(updated);
+                saveSelectedLocation(updated).catch(() => {});
+              }
+            });
+          }
         }
         setSavedLocations(savedLocs);
         if (draft) setIncidentDraft(draft);
@@ -443,7 +478,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const determineTab = (screen: ScreenName): TabName => {
     if (role === 'citizen') {
       if (screen === 'citizen-home' || screen === 'safety-outlook') return 'home';
-      if (screen === 'map' || screen === 'location-details' || screen === 'understand-risk' || screen === 'evacuation') return 'map';
+      if (screen === 'map' || screen === 'location-details' || screen === 'understand-risk') return 'map';
       if (screen === 'alerts') return 'alerts';
       if (screen === 'profile' || screen === 'offline-maps') return 'profile';
       return 'home';
@@ -686,6 +721,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         submitIncidentToBackend,
         offlineQueue,
         syncOfflineQueueNow,
+        dismissFailedQueue,
         offlinePacks,
         refreshOfflinePacks,
         verificationReports,

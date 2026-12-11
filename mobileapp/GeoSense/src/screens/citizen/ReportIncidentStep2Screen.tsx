@@ -65,7 +65,7 @@ export function ReportIncidentStep2Screen() {
             {incidentDraft.type} · {incidentDraft.location}
           </Text>
           <Text style={styles.summaryDesc}>
-            1 photo attached · GPS location confirmed {incidentDraft.coords}
+            {incidentDraft.photoUri ? '1 photo attached' : 'No photo attached'} · {incidentDraft.coords}
           </Text>
         </View>
 
