@@ -8,6 +8,9 @@ node_modules/
 .env.*
 !.env.example
 !.env.sample
+**/google-services.json
+**/GoogleService-Info.plist
+firebase-service-account*.json
 
 # Local design documents
 **/GeoSense Mobile UI UX*.pdf
