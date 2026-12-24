@@ -51,10 +51,10 @@ class NotificationTargetingService:
             user_state = (u["assigned_state"] or u["preferred_state"] or "").strip().lower()
             state_match = (not alert_state) or (not user_state) or (alert_state == user_state)
 
-            # Coordinate proximity check if citizen/officer shared explicit preferred coords (50 km radius)
+            # Coordinate proximity check if citizen/officer shared explicit preferred coords (25 km radius)
             coord_match = True
             if alert_lat is not None and alert_lon is not None and u["pref_lat"] is not None and u["pref_lon"] is not None:
-                coord_match = haversine_km(alert_lat, alert_lon, u["pref_lat"], u["pref_lon"]) <= 50.0
+                coord_match = haversine_km(alert_lat, alert_lon, u["pref_lat"], u["pref_lon"]) <= 25.0
 
             if not (state_match and coord_match):
                 continue

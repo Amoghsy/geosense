@@ -1,8 +1,53 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+import * as SQLite from 'expo-sqlite';
 
 export const CACHE_SCHEMA_VERSION = 1;
 const PREFIX = `geosense_v${CACHE_SCHEMA_VERSION}:`;
 const MAX_CACHED_LOCATIONS = 20;
+const SQLITE_DB_NAME = 'geosense_offline.db';
+
+let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+
+async function getOfflineDb(): Promise<SQLite.SQLiteDatabase | null> {
+  if (Platform.OS === 'web') return null;
+  if (!dbPromise) {
+    dbPromise = (async () => {
+      const db = await SQLite.openDatabaseAsync(SQLITE_DB_NAME);
+      await db.execAsync(`
+        PRAGMA journal_mode = WAL;
+        CREATE TABLE IF NOT EXISTS kv_store (
+          key TEXT PRIMARY KEY NOT NULL,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS location_cache (
+          location_key TEXT PRIMARY KEY NOT NULL,
+          location_name TEXT NOT NULL,
+          latitude REAL NOT NULL,
+          longitude REAL NOT NULL,
+          bundle_json TEXT NOT NULL,
+          cached_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS offline_map_packs (
+          pack_id TEXT PRIMARY KEY NOT NULL,
+          name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          pack_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS offline_queue (
+          operation_id TEXT PRIMARY KEY NOT NULL,
+          status TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+      `);
+      return db;
+    })();
+  }
+  return dbPromise;
+}
 
 export type LocationSource = 'device' | 'manual' | 'saved';
 
@@ -74,6 +119,24 @@ export function makeLocationKey(lat: number, lon: number): string {
 
 async function getItem(key: string): Promise<string | null> {
   try {
+    const db = await getOfflineDb();
+    if (db) {
+      const row = await db.getFirstAsync<{ value: string }>(
+        'SELECT value FROM kv_store WHERE key = ?',
+        [key]
+      );
+      if (row?.value !== undefined) return row.value;
+      // Migrate from legacy AsyncStorage if present
+      const legacy = await AsyncStorage.getItem(PREFIX + key);
+      if (legacy !== null) {
+        await db.runAsync(
+          'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
+          [key, legacy, new Date().toISOString()]
+        );
+        return legacy;
+      }
+      return null;
+    }
     return await AsyncStorage.getItem(PREFIX + key);
   } catch {
     return null;
@@ -82,9 +145,30 @@ async function getItem(key: string): Promise<string | null> {
 
 async function setItem(key: string, value: string): Promise<void> {
   try {
+    const db = await getOfflineDb();
+    if (db) {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
+        [key, value, new Date().toISOString()]
+      );
+      return;
+    }
     await AsyncStorage.setItem(PREFIX + key, value);
   } catch {
     // ignore quota errors safely
+  }
+}
+
+async function removeItem(key: string): Promise<void> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      await db.runAsync('DELETE FROM kv_store WHERE key = ?', [key]);
+      return;
+    }
+    await AsyncStorage.removeItem(PREFIX + key);
+  } catch {
+    // ignore errors safely
   }
 }
 
@@ -127,6 +211,20 @@ export async function addSavedLocation(loc: StoredLocation): Promise<StoredLocat
 }
 
 export async function loadLocationCache(locationKey: string): Promise<CachedLocationBundle | null> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      const row = await db.getFirstAsync<{ bundle_json: string }>(
+        'SELECT bundle_json FROM location_cache WHERE location_key = ?',
+        [locationKey]
+      );
+      if (row?.bundle_json) {
+        return JSON.parse(row.bundle_json) as CachedLocationBundle;
+      }
+    }
+  } catch {
+    // fallback below
+  }
   const raw = await getItem(`loc_cache:${locationKey}`);
   if (!raw) return null;
   try {
@@ -137,7 +235,33 @@ export async function loadLocationCache(locationKey: string): Promise<CachedLoca
 }
 
 export async function saveLocationCache(bundle: CachedLocationBundle): Promise<void> {
-  await setItem(`loc_cache:${bundle.locationKey}`, JSON.stringify(bundle));
+  const serialized = JSON.stringify(bundle);
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO location_cache (location_key, location_name, latitude, longitude, bundle_json, cached_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [
+          bundle.locationKey,
+          bundle.locationName || '',
+          bundle.latitude,
+          bundle.longitude,
+          serialized,
+          bundle.cachedAt || new Date().toISOString(),
+        ]
+      );
+      await db.runAsync(
+        `DELETE FROM location_cache WHERE location_key NOT IN (
+          SELECT location_key FROM location_cache ORDER BY cached_at DESC LIMIT ?
+        )`,
+        [MAX_CACHED_LOCATIONS]
+      );
+      return;
+    }
+  } catch {
+    // fallback to kv below
+  }
+  await setItem(`loc_cache:${bundle.locationKey}`, serialized);
   const indexRaw = await getItem('loc_cache_index');
   let index: string[] = [];
   try {
@@ -149,17 +273,24 @@ export async function saveLocationCache(bundle: CachedLocationBundle): Promise<v
   if (nextIndex.length > MAX_CACHED_LOCATIONS) {
     const evicted = nextIndex.splice(MAX_CACHED_LOCATIONS);
     for (const k of evicted) {
-      try {
-        await AsyncStorage.removeItem(PREFIX + `loc_cache:${k}`);
-      } catch {
-        // ignore
-      }
+      await removeItem(`loc_cache:${k}`);
     }
   }
   await setItem('loc_cache_index', JSON.stringify(nextIndex));
 }
 
 export async function loadAllCachedLocations(): Promise<CachedLocationBundle[]> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      const rows = await db.getAllAsync<{ bundle_json: string }>(
+        'SELECT bundle_json FROM location_cache ORDER BY cached_at DESC'
+      );
+      return rows.map((r) => JSON.parse(r.bundle_json) as CachedLocationBundle);
+    }
+  } catch {
+    // fallback below
+  }
   const indexRaw = await getItem('loc_cache_index');
   if (!indexRaw) return [];
   try {
@@ -176,6 +307,19 @@ export async function loadAllCachedLocations(): Promise<CachedLocationBundle[]> 
 }
 
 export async function loadOfflineMapPacks(): Promise<OfflineMapPack[]> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      const rows = await db.getAllAsync<{ pack_json: string }>(
+        'SELECT pack_json FROM offline_map_packs ORDER BY updated_at DESC'
+      );
+      if (rows.length > 0) {
+        return rows.map((r) => JSON.parse(r.pack_json) as OfflineMapPack);
+      }
+    }
+  } catch {
+    // fallback below
+  }
   const raw = await getItem('offline_map_packs');
   if (!raw) return [];
   try {
@@ -187,10 +331,38 @@ export async function loadOfflineMapPacks(): Promise<OfflineMapPack[]> {
 }
 
 export async function saveOfflineMapPacks(packs: OfflineMapPack[]): Promise<void> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      await db.runAsync('DELETE FROM offline_map_packs');
+      for (const p of packs) {
+        await db.runAsync(
+          'INSERT OR REPLACE INTO offline_map_packs (pack_id, name, status, pack_json, updated_at) VALUES (?, ?, ?, ?, ?)',
+          [p.packId, p.name, p.status, JSON.stringify(p), p.updatedAt || new Date().toISOString()]
+        );
+      }
+      return;
+    }
+  } catch {
+    // fallback below
+  }
   await setItem('offline_map_packs', JSON.stringify(packs));
 }
 
 export async function loadOfflineQueue(): Promise<QueuedOperation[]> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      const rows = await db.getAllAsync<{ payload_json: string }>(
+        'SELECT payload_json FROM offline_queue ORDER BY created_at DESC'
+      );
+      if (rows.length > 0) {
+        return rows.map((r) => JSON.parse(r.payload_json) as QueuedOperation);
+      }
+    }
+  } catch {
+    // fallback below
+  }
   const raw = await getItem('offline_queue');
   if (!raw) return [];
   try {
@@ -202,6 +374,21 @@ export async function loadOfflineQueue(): Promise<QueuedOperation[]> {
 }
 
 export async function saveOfflineQueue(queue: QueuedOperation[]): Promise<void> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      await db.runAsync('DELETE FROM offline_queue');
+      for (const q of queue) {
+        await db.runAsync(
+          'INSERT OR REPLACE INTO offline_queue (operation_id, status, payload_json, created_at) VALUES (?, ?, ?, ?)',
+          [q.operationId, q.status, JSON.stringify(q), q.createdAt || new Date().toISOString()]
+        );
+      }
+      return;
+    }
+  } catch {
+    // fallback below
+  }
   await setItem('offline_queue', JSON.stringify(queue));
 }
 
@@ -217,11 +404,7 @@ export async function loadIncidentDraft(): Promise<any | null> {
 
 export async function saveIncidentDraft(draft: any | null): Promise<void> {
   if (!draft) {
-    try {
-      await AsyncStorage.removeItem(PREFIX + 'incident_draft');
-    } catch {
-      // ignore
-    }
+    await removeItem('incident_draft');
     return;
   }
   await setItem('incident_draft', JSON.stringify(draft));

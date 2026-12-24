@@ -28,6 +28,7 @@ import {
 import { getCurrentDeviceLocation, reverseGeocodeCoords } from '../services/locationService';
 import { FreshnessState, refreshService } from '../services/refreshService';
 import { enqueueIncidentReport, flushOfflineQueue, clearFailedQueueItems } from '../services/offlineQueue';
+import { syncDevicePushToken } from '../services/notifications';
 
 export type UserRole = 'citizen' | 'officer';
 
@@ -409,6 +410,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setCurrentScreen('officer-home');
               setHistory(['officer-home']);
             }
+            syncDevicePushToken().catch(() => {});
           } catch {
             // Keep token if offline; only clear if auth explicitly failed
           }
@@ -423,12 +425,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Trigger stale-while-revalidate whenever selectedLocation changes
+  // Trigger stale-while-revalidate & sync notification location whenever selectedLocation changes
   useEffect(() => {
     if (!isRestoringSession) {
       refreshDashboard(false);
+      if (geoSenseApi.getToken() && currentUser) {
+        const parts = (selectedLocation.name || '').split(',').map((s) => s.trim());
+        const inferredState = parts.length > 1 ? parts[parts.length - 1] : undefined;
+        geoSenseApi
+          .updateNotificationPreferences({
+            latitude: selectedLocation.latitude,
+            longitude: selectedLocation.longitude,
+            preferred_state: inferredState,
+            push_enabled: true,
+          })
+          .catch(() => {});
+      }
     }
-  }, [selectedLocation.latitude, selectedLocation.longitude, selectedLocation.name, isRestoringSession, refreshDashboard]);
+  }, [selectedLocation.latitude, selectedLocation.longitude, selectedLocation.name, isRestoringSession, currentUser, refreshDashboard]);
 
   // Foreground AppState revalidation + Network polling + configurable periodic refresh
   useEffect(() => {
@@ -611,6 +625,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       photoUri: incidentDraft.photoUri,
     };
 
+    const net = await Network.getNetworkStateAsync().catch(() => ({
+      isConnected: true,
+      isInternetReachable: true,
+    }));
+    const online = Boolean(net.isConnected !== false && net.isInternetReachable !== false);
+    setIsOnline(online);
+
+    if (!online) {
+      const op = await enqueueIncidentReport(payload);
+      setOfflineQueue(await loadOfflineQueue());
+      updateIncidentDraft({ queuedOperationId: op.operationId, referenceId: undefined });
+      return { id: op.operationId, queued: true };
+    }
+
     try {
       const opId = `op_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const res = await geoSenseApi.submitIncident({ ...payload, client_operation_id: opId });
@@ -619,14 +647,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshDashboard(false);
       return { id: res.incident_id, queued: false };
     } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 0;
       const msg = String(err?.message || '');
-      // Do not queue permanent 4xx validation/auth errors
-      if (msg.includes('(400)') || msg.includes('(401)') || msg.includes('(403)') || msg.includes('(422)')) {
+      const isConnectivityFailure =
+        Boolean(err?.isNetworkError) ||
+        status === 0 ||
+        status === 408 ||
+        status === 502 ||
+        status === 503 ||
+        status === 504 ||
+        msg.toLowerCase().includes('timed out') ||
+        msg.toLowerCase().includes('network request failed');
+
+      // Never hide server 4xx/500 rejections behind offline queueing
+      if (!isConnectivityFailure) {
         throw err;
       }
+
+      setIsOnline(false);
       const op = await enqueueIncidentReport(payload);
       setOfflineQueue(await loadOfflineQueue());
-      updateIncidentDraft({ queuedOperationId: op.operationId });
+      updateIncidentDraft({ queuedOperationId: op.operationId, referenceId: undefined });
       return { id: op.operationId, queued: true };
     }
   };
@@ -638,6 +679,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPortalTab('citizen');
     setHistory(['citizen-home']);
     setCurrentScreen('citizen-home');
+    syncDevicePushToken().catch(() => {});
   };
 
   const registerCitizen = async (
@@ -652,6 +694,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPortalTab('citizen');
     setHistory(['citizen-home']);
     setCurrentScreen('citizen-home');
+    syncDevicePushToken().catch(() => {});
   };
 
   const logoutCitizen = () => {

@@ -3,8 +3,12 @@ import { loadOfflineQueue, saveOfflineQueue, QueuedOperation } from './offlineSt
 
 const BACKOFF_MS = [5000, 15000, 45000, 120000];
 
-function isPermanentError(message: string): boolean {
-  const m = message.toLowerCase();
+function isPermanentError(err: any): boolean {
+  const status = typeof err?.status === 'number' ? err.status : 0;
+  if (status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 429) {
+    return true;
+  }
+  const m = String(err?.message || '').toLowerCase();
   return (
     m.includes('(400)') ||
     m.includes('(401)') ||
@@ -97,15 +101,16 @@ export async function flushOfflineQueue(forceRetry = false): Promise<{
         lastError: undefined,
       });
     } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 0;
       const msg = err?.message || 'Sync error';
-      if (msg.includes('(409)') || msg.toLowerCase().includes('duplicate')) {
+      if (status === 409 || msg.includes('(409)') || msg.toLowerCase().includes('duplicate')) {
         synced++;
         updated.push({
           ...item,
           status: 'synced',
           lastError: undefined,
         });
-      } else if (isPermanentError(msg)) {
+      } else if (isPermanentError(err)) {
         failed++;
         updated.push({
           ...item,

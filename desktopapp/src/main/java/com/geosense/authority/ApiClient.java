@@ -206,19 +206,77 @@ public class ApiClient {
         return verifyResource(resourceId, verificationStatus, "Verified in Authority Command Center");
     }
 
+    public String geocodeLocation(String query) throws Exception {
+        String encoded = java.net.URLEncoder.encode(query == null ? "" : query.trim(), java.nio.charset.StandardCharsets.UTF_8);
+        return request("GET", "/satellite/geocode?q=" + encoded + "&limit=5", null);
+    }
+
+    public String getSatelliteModelStatus() throws Exception {
+        return request("GET", "/model/status", null);
+    }
+
+    public String getSusceptibilityModelStatus() throws Exception {
+        return request("GET", "/susceptibility/model/status", null);
+    }
+
     public String getSatelliteDetections() throws Exception {
         return request("GET", "/satellite/detections", null);
     }
 
     public String searchSatelliteScenes(double lat, double lon, double radiusKm, double maxCloud) throws Exception {
-        String body = String.format(java.util.Locale.US, "{\"latitude\":%f,\"longitude\":%f,\"aoi_radius_km\":%f,\"max_cloud_cover\":%f}", lat, lon, radiusKm, maxCloud);
-        return request("POST", "/satellite/scenes/search", body);
+        return searchSatelliteScenes(lat, lon, radiusKm, maxCloud, null, null);
+    }
+
+    public String searchSatelliteScenes(double lat, double lon, double radiusKm, double maxCloud, String startDate, String endDate) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(java.util.Locale.US, "{\"latitude\":%f,\"longitude\":%f,\"aoi_radius_km\":%f,\"max_cloud_cover\":%f", lat, lon, radiusKm, maxCloud));
+        if (startDate != null && !startDate.isBlank()) sb.append(",\"start_date\":\"").append(escapeJson(startDate)).append("\"");
+        if (endDate != null && !endDate.isBlank()) sb.append(",\"end_date\":\"").append(escapeJson(endDate)).append("\"");
+        sb.append("}");
+        return request("POST", "/satellite/scenes/search", sb.toString());
     }
 
     public String analyzeSatelliteLocation(double lat, double lon, double radiusKm, double maxCloud, String sceneId) throws Exception {
-        String scenePart = (sceneId == null || sceneId.isBlank()) ? "" : ",\"scene_id\":\"" + escapeJson(sceneId) + "\"";
-        String body = String.format(java.util.Locale.US, "{\"latitude\":%f,\"longitude\":%f,\"aoi_radius_km\":%f,\"max_cloud_cover\":%f%s}", lat, lon, radiusKm, maxCloud, scenePart);
-        return request("POST", "/satellite/analyze-location", body);
+        return analyzeSatelliteLocation(lat, lon, radiusKm, maxCloud, sceneId, null, null);
+    }
+
+    public String analyzeSatelliteLocation(double lat, double lon, double radiusKm, double maxCloud, String sceneId, String startDate, String endDate) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(java.util.Locale.US, "{\"latitude\":%f,\"longitude\":%f,\"aoi_radius_km\":%f,\"max_cloud_cover\":%f", lat, lon, radiusKm, maxCloud));
+        if (sceneId != null && !sceneId.isBlank()) sb.append(",\"scene_id\":\"").append(escapeJson(sceneId)).append("\"");
+        if (startDate != null && !startDate.isBlank()) sb.append(",\"start_date\":\"").append(escapeJson(startDate)).append("\"");
+        if (endDate != null && !endDate.isBlank()) sb.append(",\"end_date\":\"").append(escapeJson(endDate)).append("\"");
+        sb.append("}");
+        return request("POST", "/satellite/analyze-location", sb.toString());
+    }
+
+    public String uploadFileMultipart(String path, String fieldName, java.io.File file) throws Exception {
+        String boundary = "----GeoSenseBoundary" + System.currentTimeMillis();
+        byte[] fileBytes = java.nio.file.Files.readAllBytes(file.toPath());
+        String header = "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"" + fieldName + "\"; filename=\"" + file.getName() + "\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n";
+        String footer = "\r\n--" + boundary + "--\r\n";
+        byte[] hBytes = header.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] fBytes = footer.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] body = new byte[hBytes.length + fileBytes.length + fBytes.length];
+        System.arraycopy(hBytes, 0, body, 0, hBytes.length);
+        System.arraycopy(fileBytes, 0, body, hBytes.length, fileBytes.length);
+        System.arraycopy(fBytes, 0, body, hBytes.length + fileBytes.length, fBytes.length);
+
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + path))
+                .timeout(Duration.ofSeconds(120))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        if (jwtToken != null && !jwtToken.isBlank()) {
+            builder.header("Authorization", "Bearer " + jwtToken);
+        }
+        HttpResponse<String> resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() >= 400) {
+            throw new RuntimeException("HTTP " + resp.statusCode() + ": " + resp.body());
+        }
+        return resp.body();
     }
 
     public String getSusceptibilityInfo() throws Exception {
@@ -305,6 +363,35 @@ public class ApiClient {
     public String publishAlert(String alertId, String notes) throws Exception {
         String body = String.format("{\"admin_notes\":\"%s\"}", escapeJson(notes));
         return request("POST", "/alerts/" + alertId + "/publish", body);
+    }
+
+    public String createManualAlert(
+            String title,
+            String message,
+            String severity,
+            String locationName,
+            String state,
+            String district,
+            Double latitude,
+            Double longitude,
+            boolean publishImmediately
+    ) throws Exception {
+        StringBuilder sb = new StringBuilder("{");
+        sb.append("\"title\":\"").append(escapeJson(title)).append("\",");
+        sb.append("\"message\":\"").append(escapeJson(message)).append("\",");
+        sb.append("\"severity\":\"").append(escapeJson(severity)).append("\",");
+        sb.append("\"alert_type\":\"OFFICIAL_ADVISORY\",");
+        sb.append("\"location_name\":\"").append(escapeJson(locationName)).append("\",");
+        sb.append("\"state\":\"").append(escapeJson(state)).append("\",");
+        if (district != null && !district.isBlank()) {
+            sb.append("\"district\":\"").append(escapeJson(district)).append("\",");
+        }
+        if (latitude != null && longitude != null) {
+            sb.append(String.format(java.util.Locale.US, "\"latitude\":%.6f,\"longitude\":%.6f,", latitude, longitude));
+        }
+        sb.append("\"publish_immediately\":").append(publishImmediately);
+        sb.append("}");
+        return request("POST", "/alerts/manual", sb.toString());
     }
 
     public String getAlertDeliveries(String alertId) throws Exception {

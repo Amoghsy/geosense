@@ -1,22 +1,35 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect } from 'react';
+import { View } from 'react-native';
 import { Slot } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider } from '@/context/AppContext';
 
-SplashScreen.preventAutoHideAsync();
-
 export default function RootLayout() {
-  useEffect(() => {
-    // Hide splash screen smoothly on mount
+  const hideSplash = useCallback(() => {
+    try {
+      if (typeof (SplashScreen as any).hide === 'function') {
+        (SplashScreen as any).hide();
+      }
+    } catch {
+      // ignore
+    }
     SplashScreen.hideAsync().catch(() => {});
   }, []);
 
+  useEffect(() => {
+    hideSplash();
+    const t = setTimeout(hideSplash, 400);
+    return () => clearTimeout(t);
+  }, [hideSplash]);
+
   return (
-    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <AppProvider>
-        <Slot />
-      </AppProvider>
-    </SafeAreaProvider>
+    <View style={{ flex: 1, backgroundColor: '#F8FAFC' }} onLayout={hideSplash}>
+      <SafeAreaProvider>
+        <AppProvider>
+          <Slot />
+        </AppProvider>
+      </SafeAreaProvider>
+    </View>
   );
 }

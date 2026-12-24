@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import sqlite3
 import logging
@@ -7,28 +8,209 @@ from typing import Optional, Dict, Any, List
 logger = logging.getLogger("geosense.db")
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(BASE_DIR, ".env"))
+except ImportError:
+    pass
+
 DB_PATH = os.getenv("GEOSENSE_DB_PATH", os.path.join(BASE_DIR, "geosense.db"))
-DATABASE_BACKEND = os.getenv("DATABASE_BACKEND", "sqlite").strip().lower()
-DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+DATABASE_BACKEND = os.getenv("DATABASE_BACKEND", "").strip().lower()
+DATABASE_URL = (os.getenv("DATABASE_URL") or os.getenv("SUPABASE_DB_URL") or "").strip()
+DATABASE_FALLBACK_SQLITE = os.getenv("DATABASE_FALLBACK_SQLITE", "true").strip().lower() in {"1", "true", "yes"}
+
+try:
+    import psycopg
+    from psycopg.rows import dict_row
+    _PSYCOPG_AVAILABLE = True
+except ImportError:
+    psycopg = None  # type: ignore
+    dict_row = None  # type: ignore
+    _PSYCOPG_AVAILABLE = False
+
+_LAST_RUNTIME_BACKEND = "sqlite"
+
+
+def _is_supabase_configured() -> bool:
+    if DATABASE_BACKEND == "sqlite":
+        return False
+    if DATABASE_BACKEND in {"supabase", "postgis", "postgresql", "postgres"}:
+        return bool(DATABASE_URL)
+    return DATABASE_URL.startswith(("postgresql://", "postgres://"))
+
+
+def _translate_sqlite_to_pg(sql: str) -> str:
+    """Translate common SQLite SQL idioms to PostgreSQL/Supabase syntax."""
+    s = sql.strip()
+    # PRAGMA table_info(table_name)
+    pragma_m = re.match(r"^PRAGMA\s+table_info\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*;?$", s, re.IGNORECASE)
+    if pragma_m:
+        tbl = pragma_m.group(1)
+        return (
+            "SELECT ordinal_position - 1 AS cid, column_name AS name, data_type AS type "
+            f"FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{tbl}' "
+            "ORDER BY ordinal_position"
+        )
+
+    # AUTOINCREMENT -> SERIAL
+    s = re.sub(r"\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b", "SERIAL PRIMARY KEY", s, flags=re.IGNORECASE)
+
+    # INSERT OR IGNORE INTO ... -> INSERT INTO ... ON CONFLICT DO NOTHING
+    if re.match(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\b", s, re.IGNORECASE):
+        s = re.sub(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\b", "INSERT INTO", s, flags=re.IGNORECASE)
+        if not re.search(r"\bON\s+CONFLICT\b", s, re.IGNORECASE):
+            s = s.rstrip(";") + " ON CONFLICT DO NOTHING"
+
+    # Replace ? positional placeholders outside single-quoted literals with %s
+    out: List[str] = []
+    in_quote = False
+    i = 0
+    while i < len(s):
+        ch = s[i]
+        if ch == "'":
+            out.append(ch)
+            if in_quote and i + 1 < len(s) and s[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            in_quote = not in_quote
+        elif ch == "?" and not in_quote:
+            out.append("%s")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+class _PgRow(dict):
+    """Dict-like row that also supports integer indexing like sqlite3.Row."""
+
+    def __init__(self, mapping: Dict[str, Any]):
+        super().__init__(mapping)
+        self._values = list(mapping.values())
+
+    def __getitem__(self, key: Any) -> Any:
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+class _PgCursorWrapper:
+    def __init__(self, cur: Any):
+        self._cur = cur
+
+    @property
+    def lastrowid(self) -> Optional[int]:
+        return getattr(self._cur, "lastrowid", None)
+
+    @property
+    def rowcount(self) -> int:
+        return getattr(self._cur, "rowcount", -1)
+
+    def fetchone(self) -> Any:
+        row = self._cur.fetchone()
+        return _PgRow(row) if isinstance(row, dict) else row
+
+    def fetchall(self) -> List[Any]:
+        return [_PgRow(r) if isinstance(r, dict) else r for r in self._cur.fetchall()]
+
+    def __iter__(self):
+        for r in self._cur:
+            yield _PgRow(r) if isinstance(r, dict) else r
+
+
+class _PgConnectionWrapper:
+    """Provides a sqlite3.Connection-compatible interface over psycopg (Supabase Postgres)."""
+
+    def __init__(self, pg_conn: Any):
+        self._conn = pg_conn
+        self.is_postgres = True
+
+    def execute(self, sql: str, params: Any = ()) -> _PgCursorWrapper:
+        pg_sql = _translate_sqlite_to_pg(sql)
+        cur = self._conn.cursor()
+        if params is None:
+            cur.execute(pg_sql)
+        else:
+            cur.execute(pg_sql, tuple(params) if not isinstance(params, (tuple, list)) else params)
+        return _PgCursorWrapper(cur)
+
+    def executemany(self, sql: str, seq_of_params: Any) -> _PgCursorWrapper:
+        pg_sql = _translate_sqlite_to_pg(sql)
+        cur = self._conn.cursor()
+        cur.executemany(pg_sql, seq_of_params)
+        return _PgCursorWrapper(cur)
+
+    def executescript(self, script: str) -> None:
+        for stmt in script.split(";"):
+            if stmt.strip():
+                self.execute(stmt)
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def rollback(self) -> None:
+        self._conn.rollback()
+
+    def close(self) -> None:
+        self._conn.close()
 
 
 def get_database_backend_info() -> Dict[str, Any]:
     """Return honest database backend and spatial-index capability metadata."""
-    is_pg = DATABASE_BACKEND in {"postgis", "postgresql", "postgres"} and bool(DATABASE_URL)
+    is_supa = _is_supabase_configured()
     return {
         "configured_backend": DATABASE_BACKEND,
-        "active_runtime_backend": "sqlite" if not is_pg else "sqlite_with_postgis_url_configured",
+        "active_runtime_backend": _LAST_RUNTIME_BACKEND,
+        "online_database": "supabase_postgres" if is_supa else "not_configured",
+        "offline_database": "sqlite",
         "sqlite_path": os.path.basename(DB_PATH),
-        "postgis_spatial_index_active": False,
+        "psycopg_installed": _PSYCOPG_AVAILABLE,
+        "postgis_spatial_index_active": _LAST_RUNTIME_BACKEND == "supabase_postgres",
         "postgis_schema_file": "app/db/postgis_schema.sql",
         "note": (
-            "Local SQLite runtime uses B-tree bounding-box columns (min_lon/max_lon/min_lat/max_lat) "
-            "and Shapely geometry checks; PostGIS GIST spatial indexes require PostgreSQL + PostGIS."
+            "Online database uses Supabase PostgreSQL when DATABASE_BACKEND=supabase and DATABASE_URL are set; "
+            "offline fallback and mobile local cache use SQLite."
         ),
     }
 
 
-def get_db_connection() -> sqlite3.Connection:
+def _normalize_pg_url(raw_url: str) -> str:
+    """Ensure sslmode=require and percent-encode unescaped '@' in password."""
+    url = raw_url.strip()
+    if "://" in url and url.count("@") > 1:
+        scheme, rest = url.split("://", 1)
+        userinfo, hostpart = rest.rsplit("@", 1)
+        if ":" in userinfo:
+            user, pwd = userinfo.split(":", 1)
+            pwd = pwd.replace("@", "%40")
+            userinfo = f"{user}:{pwd}"
+        url = f"{scheme}://{userinfo}@{hostpart}"
+    if "sslmode=" not in url:
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}sslmode=require"
+    return url
+
+
+def get_db_connection() -> Any:
+    global _LAST_RUNTIME_BACKEND
+    if _is_supabase_configured() and _PSYCOPG_AVAILABLE:
+        db_url = _normalize_pg_url(DATABASE_URL)
+        try:
+            pg_conn = psycopg.connect(
+                db_url,
+                row_factory=dict_row,
+                connect_timeout=5,
+                prepare_threshold=None,
+            )
+            _LAST_RUNTIME_BACKEND = "supabase_postgres"
+            return _PgConnectionWrapper(pg_conn)
+        except Exception as exc:
+            if not DATABASE_FALLBACK_SQLITE:
+                raise
+            logger.warning("Supabase connection failed (%s); falling back to offline SQLite (%s).", exc, DB_PATH)
+
+    _LAST_RUNTIME_BACKEND = "sqlite"
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn

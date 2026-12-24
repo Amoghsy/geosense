@@ -22,6 +22,20 @@ class AlertGenerateRequest(BaseModel):
     state: Optional[str] = None
 
 
+class ManualAlertCreateRequest(BaseModel):
+    title: str = Field(..., min_length=3, max_length=160)
+    message: str = Field(..., min_length=5, max_length=1000)
+    severity: AlertSeverity = "WARNING"
+    alert_type: AlertType = "OFFICIAL_ADVISORY"
+    location_name: str = Field(..., min_length=2, max_length=120)
+    state: str = Field(..., min_length=2, max_length=80)
+    district: Optional[str] = None
+    latitude: Optional[float] = Field(None, ge=-90.0, le=90.0)
+    longitude: Optional[float] = Field(None, ge=-180.0, le=180.0)
+    expiry_hours: Optional[int] = Field(24, ge=1, le=720)
+    publish_immediately: bool = False
+
+
 class AlertDecisionRequest(BaseModel):
     admin_notes: Optional[str] = None
     expiry_hours: Optional[int] = Field(24, ge=1, le=720)

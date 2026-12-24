@@ -82,6 +82,18 @@ export interface AuthUser {
   created_at?: string;
 }
 
+export class ApiError extends Error {
+  status: number;
+  isNetworkError: boolean;
+
+  constructor(message: string, status = 0, isNetworkError = false) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.isNetworkError = isNetworkError;
+  }
+}
+
 class GeoSenseApiClient {
   private baseUrl: string = DEFAULT_API_BASE;
   private token: string | null = readStoredToken();
@@ -151,11 +163,11 @@ class GeoSenseApiClient {
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         if (externalSignal?.aborted) {
-          throw new Error('Request cancelled due to location change.');
+          throw new ApiError('Request cancelled due to location change.', 0, true);
         }
-        throw new Error('Request timed out (20s). Check backend connection and retry.');
+        throw new ApiError('Request timed out (20s). Check backend connection and retry.', 0, true);
       }
-      throw err;
+      throw new ApiError(err?.message || 'Network request failed', 0, true);
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
       if (externalSignal) {
@@ -176,7 +188,17 @@ class GeoSenseApiClient {
     }
 
     if (!res.ok) {
-      throw new Error(data?.detail || `GeoSense API request failed (${res.status})`);
+      let detailMsg = '';
+      if (typeof data?.detail === 'string') {
+        detailMsg = data.detail;
+      } else if (Array.isArray(data?.detail)) {
+        detailMsg = data.detail
+          .map((d: any) => (typeof d === 'string' ? d : d?.msg || JSON.stringify(d)))
+          .join('; ');
+      } else if (data?.detail) {
+        detailMsg = JSON.stringify(data.detail);
+      }
+      throw new ApiError(detailMsg || `GeoSense API request failed (${res.status})`, res.status, false);
     }
     return data as T;
   }
@@ -510,6 +532,9 @@ class GeoSenseApiClient {
     email_enabled?: boolean;
     push_enabled?: boolean;
     preferred_state?: string;
+    preferred_district?: string;
+    latitude?: number;
+    longitude?: number;
   }) {
     return this.request<any>('/notifications/preferences', {
       method: 'PATCH',

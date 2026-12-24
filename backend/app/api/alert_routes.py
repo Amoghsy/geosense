@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.schemas.alert_schema import (
     AlertGenerateRequest,
+    ManualAlertCreateRequest,
     AlertDecisionRequest,
     DeviceRegisterRequest,
     NotificationPreferenceRequest,
@@ -56,6 +57,90 @@ async def generate_alerts(
     if req.incident_id:
         generated.extend(alert_generation_service.evaluate_verified_incident(req.incident_id))
     return {"count": len(generated), "alerts": generated}
+
+
+@router.post("/alerts/manual", status_code=status.HTTP_201_CREATED, summary="Create Manual Location-Targeted Notification (Authority Only)")
+async def create_manual_location_alert(
+    req: ManualAlertCreateRequest,
+    user: dict = Depends(require_roles("AUTHORITY", "ADMIN")),
+):
+    import json
+    import uuid
+    from datetime import datetime, timezone
+    from app.db.database import get_db_connection, ensure_phase9_schema
+    from app.services.auth_service import log_audit_event
+
+    ensure_phase9_schema()
+    alert_id = f"alr_{uuid.uuid4().hex[:12]}"
+    now_iso = datetime.now(timezone.utc).isoformat()
+    loc_id = (
+        f"loc_{req.latitude:.3f}_{req.longitude:.3f}"
+        if req.latitude is not None and req.longitude is not None
+        else f"loc_{req.location_name.lower().replace(' ', '_')[:24]}"
+    )
+    evidence = {
+        "manual_advisory": True,
+        "created_by_user_id": user["user_id"],
+        "created_by_name": user.get("full_name"),
+    }
+
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO alerts (
+                alert_id, alert_type, severity, title, description,
+                location_id, location_name, latitude, longitude, state, district,
+                assessment_id, supporting_evidence_json, source, approval_status,
+                is_official_public_warning, dedup_key, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'manual_authority_advisory', 'PENDING_REVIEW', 0, ?, ?, ?)
+            """,
+            (
+                alert_id,
+                req.alert_type,
+                req.severity,
+                req.title.strip(),
+                req.message.strip(),
+                loc_id,
+                req.location_name.strip(),
+                req.latitude,
+                req.longitude,
+                req.state.strip(),
+                req.district.strip() if req.district else None,
+                json.dumps(evidence),
+                f"manual:{loc_id}:{uuid.uuid4().hex[:8]}",
+                now_iso,
+                now_iso,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    log_audit_event(
+        user["user_id"],
+        user["role"],
+        "MANUAL_ALERT_CREATED",
+        "alert",
+        alert_id,
+        {"location_name": req.location_name, "state": req.state, "severity": req.severity},
+    )
+
+    if req.publish_immediately:
+        alert_approval_service.approve_alert(
+            alert_id,
+            user,
+            admin_notes="Approved on manual creation",
+            expiry_hours=req.expiry_hours or 24,
+        )
+        pub_res = alert_approval_service.publish_alert(
+            alert_id,
+            user,
+            admin_notes="Published via Authority manual location notification",
+        )
+        return pub_res
+
+    return {"alert": alert_approval_service.get_alert(alert_id), "published": False}
 
 
 @router.get("/alerts", summary="List Alerts with Filters")
