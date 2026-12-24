@@ -42,6 +42,18 @@ async function getOfflineDb(): Promise<SQLite.SQLiteDatabase | null> {
           payload_json TEXT NOT NULL,
           created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS assistant_messages (
+          message_id TEXT PRIMARY KEY NOT NULL,
+          role TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS assistant_feedback_queue (
+          feedback_id TEXT PRIMARY KEY NOT NULL,
+          payload_json TEXT NOT NULL,
+          synced INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
       `);
       return db;
     })();
@@ -458,4 +470,122 @@ export async function loadEmergencyContacts(): Promise<EmergencyContactItem[]> {
 
 export async function saveEmergencyContacts(contacts: EmergencyContactItem[]): Promise<void> {
   await setItem('emergency_contacts', JSON.stringify(contacts));
+}
+
+export async function loadAssistantConsent(): Promise<boolean> {
+  const raw = await getItem('assistant_history_consent');
+  return raw !== 'false';
+}
+
+export async function saveAssistantConsent(consent: boolean): Promise<void> {
+  await setItem('assistant_history_consent', consent ? 'true' : 'false');
+}
+
+export async function loadAssistantHistory(): Promise<any[]> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      const rows = await db.getAllAsync<{ payload_json: string }>(
+        'SELECT payload_json FROM assistant_messages ORDER BY created_at ASC LIMIT 100'
+      );
+      return rows.map((r) => JSON.parse(r.payload_json));
+    }
+  } catch {
+    // fallback below
+  }
+  const raw = await getItem('assistant_messages_web');
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveAssistantMessage(msg: { id: string; createdAt: string; [k: string]: any }): Promise<void> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO assistant_messages (message_id, role, payload_json, created_at) VALUES (?, ?, ?, ?)',
+        [msg.id, String(msg.sender || 'assistant'), JSON.stringify(msg), msg.createdAt]
+      );
+      return;
+    }
+  } catch {
+    // fallback below
+  }
+  const current = await loadAssistantHistory();
+  const next = [...current.filter((m) => m.id !== msg.id), msg].slice(-100);
+  await setItem('assistant_messages_web', JSON.stringify(next));
+}
+
+export async function clearAssistantHistory(): Promise<void> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      await db.runAsync('DELETE FROM assistant_messages');
+      return;
+    }
+  } catch {
+    // fallback below
+  }
+  await removeItem('assistant_messages_web');
+}
+
+export async function loadAssistantKnowledgeCache(): Promise<any[]> {
+  const raw = await getItem('assistant_knowledge_cache');
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveAssistantKnowledgeCache(entries: any[]): Promise<void> {
+  await setItem('assistant_knowledge_cache', JSON.stringify(entries));
+}
+
+export async function enqueueAssistantFeedback(feedbackId: string, payload: any): Promise<void> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO assistant_feedback_queue (feedback_id, payload_json, synced, created_at) VALUES (?, ?, 0, ?)',
+        [feedbackId, JSON.stringify(payload), new Date().toISOString()]
+      );
+      return;
+    }
+  } catch {
+    // fallback
+  }
+}
+
+export async function loadPendingAssistantFeedback(): Promise<{ feedbackId: string; payload: any }[]> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      const rows = await db.getAllAsync<{ feedback_id: string; payload_json: string }>(
+        'SELECT feedback_id, payload_json FROM assistant_feedback_queue WHERE synced = 0'
+      );
+      return rows.map((r) => ({ feedbackId: r.feedback_id, payload: JSON.parse(r.payload_json) }));
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function markAssistantFeedbackSynced(feedbackId: string): Promise<void> {
+  try {
+    const db = await getOfflineDb();
+    if (db) {
+      await db.runAsync('UPDATE assistant_feedback_queue SET synced = 1 WHERE feedback_id = ?', [feedbackId]);
+    }
+  } catch {
+    // ignore
+  }
 }

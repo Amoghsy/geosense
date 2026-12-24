@@ -11,6 +11,12 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from app.db.database import get_db_connection, ensure_phase8_schema
+from app.utils.encryption import (
+    compute_lookup_hmac,
+    encrypt_data,
+    make_aad,
+    safe_decrypt_field,
+)
 
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "geosense-dev-secret-change-in-prod")
 JWT_ALGORITHM = "HS256"
@@ -91,16 +97,24 @@ def log_audit_event(
         conn.close()
 
 
+def _decrypt_user_row(row: Any) -> Optional[Dict[str, Any]]:
+    if not row:
+        return None
+    d = dict(row)
+    uid = d["user_id"]
+    d["full_name"] = safe_decrypt_field(d.get("full_name"), "users", uid, "full_name")
+    d["phone"] = safe_decrypt_field(d.get("phone"), "users", uid, "phone")
+    d.pop("password_hash", None)
+    d.pop("phone_hmac", None)
+    return d
+
+
 def get_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
     ensure_phase8_schema()
     conn = get_db_connection()
     try:
         row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
-        if not row:
-            return None
-        d = dict(row)
-        d.pop("password_hash", None)
-        return d
+        return _decrypt_user_row(row)
     finally:
         conn.close()
 
@@ -131,19 +145,24 @@ def register_user(
 
         uid = f"usr_{uuid.uuid4().hex[:12]}"
         now_iso = datetime.now(timezone.utc).isoformat()
+        enc_name = encrypt_data(full_name.strip(), aad=make_aad("users", uid, "full_name"))
+        clean_phone = phone.strip() if isinstance(phone, str) and phone.strip() else None
+        enc_phone = encrypt_data(clean_phone, aad=make_aad("users", uid, "phone")) if clean_phone else None
+        phone_hmac = compute_lookup_hmac(clean_phone)
         conn.execute(
             """
             INSERT INTO users (
-                user_id, email, password_hash, full_name, phone, role,
+                user_id, email, password_hash, full_name, phone, phone_hmac, role,
                 assigned_state, assigned_district, is_active, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
             """,
             (
                 uid,
                 email.strip().lower(),
                 hash_password(password),
-                full_name.strip(),
-                phone,
+                enc_name,
+                enc_phone,
+                phone_hmac,
                 norm_role,
                 assigned_state,
                 assigned_district,
@@ -160,6 +179,7 @@ def register_user(
 def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
     ensure_phase8_schema()
     identifier = email.strip().lower()
+    phone_hmac = compute_lookup_hmac(identifier)
     conn = get_db_connection()
     try:
         row = conn.execute(
@@ -167,17 +187,16 @@ def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
             SELECT * FROM users
             WHERE LOWER(email) = ?
                OR LOWER(COALESCE(officer_code, '')) = ?
+               OR phone_hmac = ?
                OR LOWER(REPLACE(COALESCE(phone, ''), ' ', '')) = ?
             """,
-            (identifier, identifier, identifier.replace(" ", "")),
+            (identifier, identifier, phone_hmac or "", identifier.replace(" ", "")),
         ).fetchone()
         if not row or not row["is_active"]:
             return None
         if not verify_password(password, row["password_hash"]):
             return None
-        d = dict(row)
-        d.pop("password_hash", None)
-        return d
+        return _decrypt_user_row(row)
     finally:
         conn.close()
 

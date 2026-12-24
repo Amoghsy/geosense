@@ -971,6 +971,7 @@ def ensure_phase8_schema() -> None:
                 assigned_state TEXT,
                 assigned_district TEXT,
                 officer_code TEXT,
+                phone_hmac TEXT,
                 is_active INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
             )
@@ -981,6 +982,8 @@ def ensure_phase8_schema() -> None:
         }
         if "officer_code" not in existing_user_cols:
             conn.execute("ALTER TABLE users ADD COLUMN officer_code TEXT")
+        if "phone_hmac" not in existing_user_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN phone_hmac TEXT")
 
         existing_inc_cols = {
             row["name"] for row in conn.execute("PRAGMA table_info(incidents)").fetchall()
@@ -1180,5 +1183,63 @@ def ensure_phase9_schema() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_deliveries_alert ON notification_deliveries(alert_id, channel)")
         conn.commit()
         _PHASE9_INIT_BACKENDS.add(backend_key)
+    finally:
+        conn.close()
+
+
+_ASSISTANT_INIT_BACKENDS: set = set()
+
+
+def ensure_assistant_schema() -> None:
+    """Create versioned Citizen Emergency Knowledge Pack and de-identified feedback tables."""
+    ensure_phase8_schema()
+    conn = get_db_connection()
+    backend_key = "supabase_postgres" if getattr(conn, "is_postgres", False) else "sqlite"
+    if backend_key in _ASSISTANT_INIT_BACKENDS:
+        conn.close()
+        return
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS assistant_knowledge_entries (
+                entry_id TEXT PRIMARY KEY,
+                version TEXT NOT NULL,
+                language TEXT NOT NULL,
+                intent TEXT NOT NULL,
+                title TEXT NOT NULL,
+                steps_json TEXT NOT NULL,
+                source TEXT NOT NULL,
+                reviewed_by TEXT NOT NULL,
+                review_date TEXT NOT NULL,
+                is_approved INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS assistant_feedback (
+                feedback_id TEXT PRIMARY KEY,
+                rating TEXT NOT NULL,
+                issue_type TEXT,
+                language TEXT NOT NULL,
+                intent TEXT,
+                sanitized_query TEXT,
+                notes TEXT,
+                offline_mode INTEGER NOT NULL DEFAULT 0,
+                review_status TEXT NOT NULL DEFAULT 'PENDING_REVIEW',
+                reviewed_by TEXT,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_assistant_kp_lang_intent ON assistant_knowledge_entries(language, intent)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_assistant_fb_status ON assistant_feedback(review_status, created_at)"
+        )
+        conn.commit()
+        _ASSISTANT_INIT_BACKENDS.add(backend_key)
     finally:
         conn.close()

@@ -589,6 +589,77 @@ class GeoSenseApiClient {
       body: JSON.stringify(prefs),
     });
   }
+
+  // ---- Citizen Emergency Assistant & Agent ----
+  async createAgentSession(locationContext?: {
+    latitude?: number;
+    longitude?: number;
+    location_id?: string;
+    location_name?: string;
+    preferred_language?: string;
+  }) {
+    return this.request<{ session_id: string; role: string; created_at: string }>('/agent/sessions', {
+      method: 'POST',
+      body: JSON.stringify({
+        role: 'citizen',
+        location_context: locationContext || {},
+      }),
+    });
+  }
+
+  async chatWithAgent(payload: {
+    message: string;
+    session_id?: string;
+    preferred_language?: string;
+    location_context?: {
+      latitude?: number;
+      longitude?: number;
+      location_id?: string;
+      location_name?: string;
+      preferred_language?: string;
+    };
+  }) {
+    return this.request<{
+      success: boolean;
+      session_id: string;
+      execution_mode: string;
+      reply: string;
+      tools_used: string[];
+      source_references: string[];
+      timestamps: Record<string, any>;
+      structured_data: Record<string, any>;
+      warnings: string[];
+    }>('/agent/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        role: 'citizen',
+        message: payload.message,
+        session_id: payload.session_id,
+        preferred_language: payload.preferred_language || 'en',
+        location_context: payload.location_context,
+      }),
+    });
+  }
+
+  async getKnowledgePack(language?: string) {
+    const q = language ? `?language=${encodeURIComponent(language)}` : '';
+    return this.request<{ pack_version: string; count: number; entries: any[] }>(`/assistant/knowledge-pack${q}`);
+  }
+
+  async submitAssistantFeedback(payload: {
+    rating: 'helpful' | 'not_helpful';
+    issue_type?: string;
+    language: string;
+    intent?: string;
+    query_text?: string;
+    notes?: string;
+    offline_mode?: boolean;
+  }) {
+    return this.request<{ success: boolean; feedback_id: string }>('/assistant/feedback', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
 }
 
 export const geoSenseApi = new GeoSenseApiClient();

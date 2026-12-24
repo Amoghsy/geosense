@@ -1,6 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { View, Text, Image, StyleSheet } from 'react-native';
 
 interface GeoSenseLogoProps {
   color?: string;
@@ -11,32 +10,23 @@ interface GeoSenseLogoProps {
 }
 
 export function GeoSenseLogo({
-  color = '#00A86B',
   textColor = '#0F172A',
-  size = 28,
+  size = 32,
   showText = true,
   textSize = 22,
 }: GeoSenseLogoProps) {
   return (
     <View style={styles.container}>
-      <Svg width={size} height={size * 0.85} viewBox="0 0 34 28" fill="none">
-        {/* Left peak outline / polygon */}
-        <Path
-          d="M3 24L13 5L20 18"
-          stroke={color}
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {/* Right peak / facet */}
-        <Path
-          d="M17 14L23 3L31 24H3"
-          stroke={color}
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </Svg>
+      <Image
+        source={require('../../assets/images/icon.png')}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: Math.round(size * 0.24),
+          backgroundColor: '#FFFFFF',
+        }}
+        resizeMode="contain"
+      />
       {showText && (
         <Text style={[styles.text, { color: textColor, fontSize: textSize }]}>
           Geo<Text style={{ fontWeight: '700' }}>Sense</Text>

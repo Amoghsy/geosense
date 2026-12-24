@@ -49,6 +49,7 @@ export type ScreenName =
   | 'alerts'
   | 'profile'
   | 'offline-maps'
+  | 'citizen-assistant'
   | 'officer-login'
   | 'officer-home'
   | 'officer-mission'

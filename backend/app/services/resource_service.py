@@ -11,6 +11,7 @@ from shapely.geometry import Point, shape
 
 from app.db.database import get_db_connection, ensure_phase7_resource_schema
 from app.gis.geo_utils import validate_coordinates
+from app.utils.encryption import encrypt_data, make_aad, safe_decrypt_field
 
 logger = logging.getLogger("geosense.resource_service")
 
@@ -38,7 +39,8 @@ def _row_to_resource(row: Any, role: str = "citizen", distance_km: Optional[floa
     rem = (cap - occ) if (cap is not None and occ is not None and cap >= occ) else None
 
     is_public = bool(d.get("is_public_contact", 0))
-    contact = d.get("contact_number")
+    raw_contact = d.get("contact_number")
+    contact = safe_decrypt_field(raw_contact, "emergency_resources", d["id"], "contact_number")
     if role == "citizen" and contact and not is_public:
         contact = "[Restricted — Authority/Officer Only]"
 
@@ -152,7 +154,9 @@ class ResourceService:
                     data["latitude"],
                     data["longitude"],
                     region_id,
-                    data.get("contact_number"),
+                    encrypt_data(data.get("contact_number"), aad=make_aad("emergency_resources", rid, "contact_number"))
+                    if data.get("contact_number")
+                    else None,
                     1 if data.get("is_public_contact") else 0,
                     data.get("capacity"),
                     data.get("current_occupancy"),
@@ -270,6 +274,8 @@ class ResourceService:
             if k in allowed_cols and v is not None:
                 if k == "is_public_contact":
                     v = 1 if v else 0
+                elif k == "contact_number":
+                    v = encrypt_data(str(v), aad=make_aad("emergency_resources", resource_id, "contact_number"))
                 sets.append(f"{k} = ?")
                 params.append(v)
                 if k == "resource_name":

@@ -9,6 +9,7 @@ from app.services.auth_service import (
     get_user_by_id,
 )
 from app.db.database import get_db_connection
+from app.utils.encryption import compute_lookup_hmac, encrypt_data, make_aad
 
 router = APIRouter(tags=["Phase 8 — Authentication & Profile"])
 
@@ -55,18 +56,22 @@ async def get_my_profile(user: dict = Depends(get_current_user)):
 async def update_my_profile(req: ProfileUpdateRequest, user: dict = Depends(get_current_user)):
     sets = []
     params = []
+    uid = user["user_id"]
     if req.full_name is not None:
         sets.append("full_name = ?")
-        params.append(req.full_name.strip())
+        params.append(encrypt_data(req.full_name.strip(), aad=make_aad("users", uid, "full_name")))
     if req.phone is not None:
+        clean_phone = req.phone.strip() or None
         sets.append("phone = ?")
-        params.append(req.phone.strip())
+        params.append(encrypt_data(clean_phone, aad=make_aad("users", uid, "phone")) if clean_phone else None)
+        sets.append("phone_hmac = ?")
+        params.append(compute_lookup_hmac(clean_phone))
     if sets:
-        params.append(user["user_id"])
+        params.append(uid)
         conn = get_db_connection()
         try:
             conn.execute(f"UPDATE users SET {', '.join(sets)} WHERE user_id = ?", tuple(params))
             conn.commit()
         finally:
             conn.close()
-    return get_user_by_id(user["user_id"])
+    return get_user_by_id(uid)

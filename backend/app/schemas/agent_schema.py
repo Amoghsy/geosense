@@ -10,6 +10,7 @@ class AgentLocationContext(BaseModel):
     location_id: Optional[str] = None
     location_name: Optional[str] = None
     region_id: Optional[str] = None
+    preferred_language: Optional[str] = Field("en", max_length=12)
 
 
 class AgentCreateSessionRequest(BaseModel):
@@ -33,6 +34,7 @@ class AgentChatRequest(BaseModel):
     session_id: Optional[str] = None
     role: UserRole = "citizen"
     user_id: Optional[str] = None
+    preferred_language: Optional[str] = Field("en", max_length=12)
     location_context: Optional[AgentLocationContext] = None
 
 

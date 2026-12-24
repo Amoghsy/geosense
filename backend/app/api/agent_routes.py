@@ -103,7 +103,9 @@ async def chat_with_agent(
     authorization: Optional[str] = Header(None),
 ):
     eff_role, eff_uid = _resolve_verified_identity(authorization, req.role, req.user_id)
-    ctx = req.location_context.model_dump(exclude_none=True) if req.location_context else None
+    ctx = req.location_context.model_dump(exclude_none=True) if req.location_context else {}
+    if req.preferred_language and "preferred_language" not in ctx:
+        ctx["preferred_language"] = req.preferred_language
     try:
         res = await agent_orchestrator.chat(
             message=req.message,

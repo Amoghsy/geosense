@@ -1,4 +1,4 @@
-export type AppLanguage = 'en' | 'as' | 'kha' | 'grt' | 'mni' | 'lus' | 'ne' | 'hi';
+export type AppLanguage = 'en' | 'hi' | 'kn' | 'as' | 'kha' | 'grt' | 'mni' | 'lus' | 'ne' | 'bn';
 
 export interface LanguageOption {
   code: AppLanguage;
@@ -9,13 +9,15 @@ export interface LanguageOption {
 
 export const SUPPORTED_LANGUAGES: LanguageOption[] = [
   { code: 'en', label: 'English', nativeLabel: 'English', region: 'Default' },
+  { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', region: 'Regional' },
+  { code: 'kn', label: 'Kannada', nativeLabel: 'ಕನ್ನಡ', region: 'Karnataka' },
   { code: 'as', label: 'Assamese', nativeLabel: 'অসমীয়া', region: 'Assam' },
   { code: 'kha', label: 'Khasi', nativeLabel: 'Ka Ktien Khasi', region: 'Meghalaya' },
   { code: 'grt', label: 'Garo', nativeLabel: 'A·chik', region: 'Meghalaya' },
   { code: 'mni', label: 'Manipuri', nativeLabel: 'মৈতৈলোন্', region: 'Manipur' },
   { code: 'lus', label: 'Mizo', nativeLabel: 'Mizo ṭawng', region: 'Mizoram' },
   { code: 'ne', label: 'Nepali', nativeLabel: 'नेपाली', region: 'Sikkim' },
-  { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', region: 'Regional' },
+  { code: 'bn', label: 'Bengali', nativeLabel: 'বাংলা', region: 'Tripura / Barak' },
 ];
 
 const EN = {
@@ -362,6 +364,64 @@ const TRANSLATIONS: Record<AppLanguage, Dict> = {
     select_language: 'ऐप की भाषा चुनें',
     close: 'बंद करें',
     sign_out: 'साइन आउट',
+  },
+  kn: {
+    nav_home: 'ಮುಖಪುಟ',
+    nav_map: 'ನಕ್ಷೆ',
+    nav_alerts: 'ಎಚ್ಚರಿಕೆಗಳು',
+    nav_profile: 'ಪ್ರೊಫೈಲ್',
+    nav_missions: 'ಕಾರ್ಯಗಳು',
+    current_landslide_risk: 'ಪ್ರಸ್ತುತ ಭೂಕುಸಿತ ಅಪಾಯ',
+    tap_for_details: 'ವಿವರಗಳಿಗಾಗಿ ಟ್ಯಾಪ್ ಮಾಡಿ',
+    quick_actions: 'ತ್ವರಿತ ಕ್ರಿಯೆಗಳು',
+    action_report_incident: 'ಘಟನೆ\nವರದಿ ಮಾಡಿ',
+    action_nearby_resources: 'ಹತ್ತಿರದ\nಸಂಪನ್ಮೂಲಗಳು',
+    action_live_risk_map: 'ಲೈವ್ ಅಪಾಯ\nನಕ್ಷೆ',
+    action_offline_maps: 'ಆಫ್‌ಲೈನ್\nನಕ್ಷೆಗಳು',
+    action_safety_outlook: 'ಸುರಕ್ಷತಾ ಸ್ಥಿತಿ',
+    recent_alerts: 'ಇತ್ತೀಚಿನ ಎಚ್ಚರಿಕೆಗಳು',
+    view_all: 'ಎಲ್ಲಾ ನೋಡಿ',
+    no_active_alerts: 'ಈ ಪ್ರದೇಶದಲ್ಲಿ ಸಕ್ರಿಯ ಎಚ್ಚರಿಕೆಗಳಿಲ್ಲ.',
+    offline_cached_notice: 'ಆಫ್‌ಲೈನ್ / ಸಂಗ್ರಹಿತ ಡೇಟಾ ತೋರಿಸಲಾಗುತ್ತಿದೆ',
+    on_duty: 'ಕರ್ತವ್ಯದಲ್ಲಿ',
+    hello_prefix: 'ನಮಸ್ಕಾರ,',
+    active_alerts_label: 'ಸಕ್ರಿಯ ಎಚ್ಚರಿಕೆಗಳು',
+    todays_missions: 'ಇಂದಿನ ಕಾರ್ಯಗಳು',
+    nearby_resources_title: 'ಹತ್ತಿರದ ಸಂಪನ್ಮೂಲಗಳು',
+    get_directions: 'ದಿಕ್ಕುಗಳನ್ನು ನೋಡಿ',
+    back_to_list: 'ಪಟ್ಟಿಗೆ ಹಿಂತಿರುಗಿ',
+    offline_maps_btn: 'ಆಫ್‌ಲೈನ್ ನಕ್ಷೆಗಳು',
+    within_km: 'ಒಳಗೆ',
+    report_incident_title: 'ಘಟನೆ ವರದಿ ಮಾಡಿ',
+    report_submitted_title: 'ವರದಿ ಸಲ್ಲಿಸಲಾಗಿದೆ',
+    back_to_home: 'ಮುಖಪುಟಕ್ಕೆ ಹಿಂತಿರುಗಿ',
+    profile_settings_title: 'ಪ್ರೊಫೈಲ್ ಮತ್ತು ಸೆಟ್ಟಿಂಗ್‌ಗಳು',
+    language_preferences: 'ಭಾಷಾ ಆಯ್ಕೆಗಳು',
+    select_language: 'ಆ್ಯಪ್ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ',
+    close: 'ಮುಚ್ಚಿ',
+    sign_out: 'ಸೈನ್ ಔಟ್',
+  },
+  bn: {
+    nav_home: 'হোম',
+    nav_map: 'মানচিত্র',
+    nav_alerts: 'সতর্কতা',
+    nav_profile: 'প্রোফাইল',
+    nav_missions: 'মিশন',
+    current_landslide_risk: 'বর্তমান ভূমিধসের ঝুঁকি',
+    quick_actions: 'দ্রুত পদক্ষেপ',
+    action_report_incident: 'ঘটনা\nরিপোর্ট করুন',
+    action_nearby_resources: 'নিকটবর্তী\nসহায়তা',
+    action_live_risk_map: 'লাইভ ঝুঁকি\nমানচিত্র',
+    action_offline_maps: 'অফলাইন\nমানচিত্র',
+    recent_alerts: 'সাম্প্রতিক সতর্কতা',
+    nearby_resources_title: 'নিকটবর্তী সম্পদ',
+    get_directions: 'দিকনির্দেশনা দেখুন',
+    back_to_home: 'হোমে ফিরে যান',
+    profile_settings_title: 'প্রোফাইল ও সেটিংস',
+    language_preferences: 'ভাষা পছন্দ',
+    select_language: 'অ্যাপের ভাষা নির্বাচন করুন',
+    close: 'বন্ধ করুন',
+    sign_out: 'সাইন আউট',
   },
 };
 

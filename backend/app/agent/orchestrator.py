@@ -299,6 +299,19 @@ class GeoSenseOrchestrator:
         state = ctx.get("state")
 
         # Intent classification & grounded tool execution
+        is_urgent_citizen = role == "citizen" and any(
+            w in msg_l
+            for w in (
+                "landslide near me",
+                "trapped",
+                "injured",
+                "buried",
+                "debris flow",
+                "what should i do",
+                "help me",
+                "emergency",
+            )
+        )
         wants_situation = any(w in msg_l for w in ("situation report", "briefing", "district summary"))
         wants_hotspots = any(w in msg_l for w in ("hotspot", "inspect first", "elevated risk", "priority", "which areas"))
         wants_trend = any(w in msg_l for w in ("trend", "increased", "decreased", "last 7", "seven days", "history", "changed"))
@@ -306,10 +319,26 @@ class GeoSenseOrchestrator:
         wants_weather = any(w in msg_l for w in ("rain", "weather", "forecast", "awi", "wetness", "storm"))
         wants_sat = any(w in msg_l for w in ("satellite", "prithvi", "detection", "mask"))
         wants_susc = any(w in msg_l for w in ("susceptib", "multimodal", "phase 2"))
-        wants_res = any(w in msg_l for w in ("hospital", "shelter", "ambulance", "rescue", "resource", "relief", "fire station", "police"))
-        wants_alerts = any(w in msg_l for w in ("alert", "warning", "advisory", "notification"))
+        wants_res = is_urgent_citizen or any(w in msg_l for w in ("hospital", "shelter", "ambulance", "rescue", "resource", "relief", "fire station", "police"))
+        wants_alerts = is_urgent_citizen or any(w in msg_l for w in ("alert", "warning", "advisory", "notification"))
         wants_incidents = any(w in msg_l for w in ("incident", "verification", "unverified", "pending report"))
         wants_data_gaps = any(w in msg_l for w in ("missing", "stale", "unavailable", "data source", "data gap", "completeness"))
+
+        if is_urgent_citizen:
+            structured_data["urgent_safety_guidance"] = {
+                "priority": "IMMEDIATE",
+                "preferred_language": ctx.get("preferred_language", "en"),
+                "steps": [
+                    "Move immediately away from steep slopes, valleys, and debris flow paths to stable high ground.",
+                    "Do not cross flowing mud, flooded roads, or cracked bridges.",
+                    "Call 112 (National Emergency) or 1070 (SDMA) when safe and follow official evacuation orders.",
+                ],
+                "disclaimer": "Follow official NDMA/SDMA evacuation instructions. GeoSense cannot dispatch rescue teams automatically.",
+            }
+            reply_parts.append(
+                "IMMEDIATE SAFETY STEPS: Move away from steep slopes and debris paths to stable high ground. "
+                "Do not cross flooded roads or cracked bridges. Call 112 or 1070 when safe."
+            )
 
         # Default to risk + weather if general risk question
         wants_risk = any(w in msg_l for w in ("risk", "safe", "status", "current")) or not (

@@ -1,5 +1,7 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Text, Platform } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '@/context/AppContext';
 import { BottomNavBar } from '@/components/BottomNavBar';
 
@@ -19,6 +21,7 @@ import { ReportIncidentSuccessScreen } from '@/screens/citizen/ReportIncidentSuc
 import { AlertsScreen } from '@/screens/citizen/AlertsScreen';
 import { CitizenProfileScreen } from '@/screens/citizen/CitizenProfileScreen';
 import { OfflineMapsScreen } from '@/screens/citizen/OfflineMapsScreen';
+import { CitizenAssistantScreen } from '@/screens/citizen/CitizenAssistantScreen';
 
 // Field Officer Screens
 import { OfficerLoginScreen } from '@/screens/officer/OfficerLoginScreen';
@@ -31,7 +34,19 @@ import { OfficerOfflineScreen } from '@/screens/officer/OfficerOfflineScreen';
 import { OfficerProfileScreen } from '@/screens/officer/OfficerProfileScreen';
 
 export default function AppMain() {
-  const { currentScreen } = useApp();
+  const { currentScreen, role, navigate } = useApp();
+  const insets = useSafeAreaInsets();
+  const showCitizenFab =
+    role === 'citizen' &&
+    (currentScreen === 'citizen-home' ||
+      currentScreen === 'map' ||
+      currentScreen === 'alerts' ||
+      currentScreen === 'profile' ||
+      currentScreen === 'safety-outlook' ||
+      currentScreen === 'location-details' ||
+      currentScreen === 'resources' ||
+      currentScreen === 'offline-maps');
+  const bottomNavOffset = Math.max(insets.bottom, Platform.OS === 'android' ? 14 : 8) + 68;
 
   const renderScreen = () => {
     switch (currentScreen) {
@@ -64,6 +79,8 @@ export default function AppMain() {
         return <CitizenProfileScreen />;
       case 'offline-maps':
         return <OfflineMapsScreen />;
+      case 'citizen-assistant':
+        return <CitizenAssistantScreen />;
 
       // Field Officer screens
       case 'officer-login':
@@ -91,6 +108,15 @@ export default function AppMain() {
   return (
     <View style={styles.container}>
       <View style={styles.screenContainer}>{renderScreen()}</View>
+      {showCitizenFab && (
+        <TouchableOpacity
+          style={[styles.fab, { bottom: bottomNavOffset }]}
+          onPress={() => navigate('citizen-assistant')}
+          activeOpacity={0.88}>
+          <MaterialCommunityIcons name="robot-happy-outline" size={22} color="#FFFFFF" />
+          <Text style={styles.fabText}>Emergency AI</Text>
+        </TouchableOpacity>
+      )}
       <BottomNavBar />
     </View>
   );
@@ -103,5 +129,29 @@ const styles = StyleSheet.create({
   },
   screenContainer: {
     flex: 1,
+  },
+  fab: {
+    position: 'absolute',
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#0D5C3A',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 28,
+    borderWidth: 1.5,
+    borderColor: '#10B981',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
+    elevation: 6,
+    zIndex: 50,
+  },
+  fabText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

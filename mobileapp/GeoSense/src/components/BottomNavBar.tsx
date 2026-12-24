@@ -14,7 +14,8 @@ export function BottomNavBar() {
     currentScreen === 'officer-login' ||
     currentScreen === 'report-incident-1' ||
     currentScreen === 'report-incident-2' ||
-    currentScreen === 'report-incident-success';
+    currentScreen === 'report-incident-success' ||
+    currentScreen === 'citizen-assistant';
 
   if (isFullScreenFlow) {
     return null;
