@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import queue
 import sqlite3
 import logging
 from typing import Optional, Dict, Any, List
@@ -153,7 +154,20 @@ class _PgConnectionWrapper:
         self._conn.rollback()
 
     def close(self) -> None:
-        self._conn.close()
+        if self._conn.closed:
+            return
+        try:
+            self._conn.rollback()
+        except Exception:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            return
+        try:
+            _PG_POOL.put_nowait(self._conn)
+        except queue.Full:
+            self._conn.close()
 
 
 def get_database_backend_info() -> Dict[str, Any]:
@@ -192,9 +206,31 @@ def _normalize_pg_url(raw_url: str) -> str:
     return url
 
 
+_PG_POOL: queue.LifoQueue = queue.LifoQueue(maxsize=8)
+
+
 def get_db_connection() -> Any:
     global _LAST_RUNTIME_BACKEND
     if _is_supabase_configured() and _PSYCOPG_AVAILABLE:
+        # Reuse an idle pooled Supabase connection when available
+        while True:
+            try:
+                pooled = _PG_POOL.get_nowait()
+            except queue.Empty:
+                pooled = None
+            if pooled is None:
+                break
+            try:
+                if not pooled.closed:
+                    pooled.rollback()
+                    _LAST_RUNTIME_BACKEND = "supabase_postgres"
+                    return _PgConnectionWrapper(pooled)
+            except Exception:
+                try:
+                    pooled.close()
+                except Exception:
+                    pass
+
         db_url = _normalize_pg_url(DATABASE_URL)
         try:
             pg_conn = psycopg.connect(
@@ -216,9 +252,16 @@ def get_db_connection() -> Any:
     return conn
 
 
+_INITIALIZED_BACKENDS: set = set()
+
+
 def init_db() -> None:
-    """Initialize SQLite tables for GeoSense Phase 2 susceptibility analyses."""
+    """Initialize schema once per active backend (Supabase PostgreSQL online, SQLite offline)."""
     conn = get_db_connection()
+    backend_key = "supabase_postgres" if getattr(conn, "is_postgres", False) else "sqlite"
+    if backend_key in _INITIALIZED_BACKENDS:
+        conn.close()
+        return
     try:
         conn.execute(
             """
@@ -441,7 +484,11 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_settlements_latlon ON vulnerable_settlements(latitude, longitude)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_risk_assessments_loc_time ON risk_assessments(location_id, assessment_time)")
         conn.commit()
-        logger.info(f"Initialized SQLite database at {DB_PATH}")
+        _INITIALIZED_BACKENDS.add(backend_key)
+        if backend_key == "supabase_postgres":
+            logger.info("Initialized Supabase PostgreSQL schema.")
+        else:
+            logger.info(f"Initialized offline SQLite database at {DB_PATH}")
     finally:
         conn.close()
 
@@ -899,10 +946,18 @@ def ensure_phase7_resource_schema() -> None:
         conn.close()
 
 
+_PHASE8_INIT_BACKENDS: set = set()
+_PHASE9_INIT_BACKENDS: set = set()
+
+
 def ensure_phase8_schema() -> None:
     """Safely create users, field_inspections, audit_logs, and extend incidents table."""
     init_db()
     conn = get_db_connection()
+    backend_key = "supabase_postgres" if getattr(conn, "is_postgres", False) else "sqlite"
+    if backend_key in _PHASE8_INIT_BACKENDS:
+        conn.close()
+        return
     try:
         conn.execute(
             """
@@ -1001,6 +1056,7 @@ def ensure_phase8_schema() -> None:
             """
         )
         conn.commit()
+        _PHASE8_INIT_BACKENDS.add(backend_key)
     finally:
         conn.close()
 
@@ -1009,6 +1065,10 @@ def ensure_phase9_schema() -> None:
     """Create Phase 9 alerts, notifications, devices, preferences, and deliveries tables."""
     ensure_phase8_schema()
     conn = get_db_connection()
+    backend_key = "supabase_postgres" if getattr(conn, "is_postgres", False) else "sqlite"
+    if backend_key in _PHASE9_INIT_BACKENDS:
+        conn.close()
+        return
     try:
         conn.execute(
             """
@@ -1119,5 +1179,6 @@ def ensure_phase9_schema() -> None:
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_deliveries_alert ON notification_deliveries(alert_id, channel)")
         conn.commit()
+        _PHASE9_INIT_BACKENDS.add(backend_key)
     finally:
         conn.close()

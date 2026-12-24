@@ -13,6 +13,7 @@ import { geoSenseApi, AuthUser } from '../services/api';
 import {
   addSavedLocation,
   CachedLocationBundle,
+  loadAppLanguage,
   loadIncidentDraft,
   loadOfflineMapPacks,
   loadOfflineQueue,
@@ -21,10 +22,12 @@ import {
   makeLocationKey,
   OfflineMapPack,
   QueuedOperation,
+  saveAppLanguage,
   saveIncidentDraft,
   saveSelectedLocation,
   StoredLocation,
 } from '../services/offlineStorage';
+import { AppLanguage, TranslationKey, translate } from '../services/i18n';
 import { getCurrentDeviceLocation, reverseGeocodeCoords } from '../services/locationService';
 import { FreshnessState, refreshService } from '../services/refreshService';
 import { enqueueIncidentReport, flushOfflineQueue, clearFailedQueueItems } from '../services/offlineQueue';
@@ -173,7 +176,7 @@ interface AppContextType {
   submitIncidentToBackend: () => Promise<{ id: string; queued: boolean }>;
 
   offlineQueue: QueuedOperation[];
-  syncOfflineQueueNow: (forceRetry?: boolean) => Promise<void>;
+  syncOfflineQueueNow: (forceRetry?: boolean) => Promise<{ synced: number; failed: number; remaining: number; queue: QueuedOperation[] }>;
   dismissFailedQueue: () => Promise<void>;
   offlinePacks: OfflineMapPack[];
   refreshOfflinePacks: () => Promise<void>;
@@ -190,6 +193,10 @@ interface AppContextType {
   citizenName: string;
   citizenPhone: string;
   officerId: string;
+
+  language: AppLanguage;
+  setLanguage: (lang: AppLanguage) => Promise<void>;
+  t: (key: TranslationKey, fallback?: string) => string;
 
   loginCitizen: (identifier: string, password: string) => Promise<void>;
   registerCitizen: (fullName: string, email: string, phone: string, password: string) => Promise<void>;
@@ -226,6 +233,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [verificationReports, setVerificationReports] = useState<VerificationReport[]>([]);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [isRestoringSession, setIsRestoringSession] = useState<boolean>(true);
+  const [language, setLanguageState] = useState<AppLanguage>('en');
+
+  useEffect(() => {
+    loadAppLanguage()
+      .then((saved) => {
+        if (saved) setLanguageState(saved as AppLanguage);
+      })
+      .catch(() => {});
+  }, []);
+
+  const setLanguage = useCallback(async (lang: AppLanguage) => {
+    setLanguageState(lang);
+    await saveAppLanguage(lang);
+    if (geoSenseApi.getToken()) {
+      geoSenseApi.updateNotificationPreferences({ preferred_language: lang }).catch(() => {});
+    }
+  }, []);
+
+  const t = useCallback(
+    (key: TranslationKey, fallback?: string) => translate(language, key, fallback),
+    [language]
+  );
 
   const selectedLocationRef = useRef<SelectedLocation>(selectedLocation);
   selectedLocationRef.current = selectedLocation;
@@ -244,6 +273,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const syncOfflineQueueNow = useCallback(async (forceRetry = false) => {
     const res = await flushOfflineQueue(forceRetry);
     setOfflineQueue(res.queue);
+    if (res.synced > 0) {
+      setIsOnline(true);
+    }
+    return res;
   }, []);
 
   const dismissFailedQueue = useCallback(async () => {
@@ -778,6 +811,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         citizenName: currentUser?.full_name || '',
         citizenPhone: currentUser?.phone || '',
         officerId: currentUser?.officer_code || currentUser?.user_id || '',
+        language,
+        setLanguage,
+        t,
         loginCitizen,
         registerCitizen,
         logoutCitizen,

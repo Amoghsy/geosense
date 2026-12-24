@@ -1,5 +1,5 @@
 import { SafeAreaView } from 'react-native-safe-area-context';
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,13 +7,40 @@ import {
   ScrollView,
   TouchableOpacity,
   Image,
+  Modal,
+  TextInput,
+  Alert,
 } from 'react-native';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { HeaderBar } from '@/components/HeaderBar';
+import { LanguagePickerModal } from '@/components/LanguagePickerModal';
+import { EmergencyContactsModal } from '@/components/EmergencyContactsModal';
 import { useApp } from '@/context/AppContext';
+import { getLanguageOption } from '@/services/i18n';
 
 export function CitizenProfileScreen() {
-  const { navigate, citizenName, citizenPhone, currentUser, setPortalTab, logoutCitizen } = useApp();
+  const {
+    navigate,
+    citizenName,
+    citizenPhone,
+    currentUser,
+    setPortalTab,
+    logoutCitizen,
+    updateUserProfile,
+    deviceLocation,
+    requestDeviceGpsLocation,
+    offlinePacks,
+    language,
+    t,
+  } = useApp();
+  const [langModalOpen, setLangModalOpen] = useState(false);
+  const [contactsModalOpen, setContactsModalOpen] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [infoModal, setInfoModal] = useState<'help' | 'about' | 'privacy' | null>(null);
+  const [editName, setEditName] = useState(citizenName || '');
+  const [editPhone, setEditPhone] = useState(citizenPhone || '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const activeLang = getLanguageOption(language);
 
   const menuItems = [
     {
@@ -36,39 +63,39 @@ export function CitizenProfileScreen() {
     },
     {
       icon: <MaterialCommunityIcons name="translate" size={20} color="#334155" />,
-      title: 'Language Preferences',
-      subtitle: 'English, Hindi, Assamese, Khasi, Garo & more',
-      action: () => {},
+      title: t('language_preferences'),
+      subtitle: `${activeLang.nativeLabel} (${activeLang.label}) · NE Languages`,
+      action: () => setLangModalOpen(true),
     },
     {
       icon: <Ionicons name="people-outline" size={20} color="#334155" />,
       title: 'Emergency Contacts',
       subtitle: 'Family, local teams & emergency helplines',
-      action: () => {},
+      action: () => setContactsModalOpen(true),
     },
     {
       icon: <Feather name="book-open" size={20} color="#334155" />,
       title: 'Help & Guidelines',
       subtitle: 'Prepare, evacuate & report safely',
-      action: () => {},
+      action: () => setInfoModal('help'),
     },
     {
       icon: <Feather name="info" size={20} color="#334155" />,
       title: 'About GeoSense',
       subtitle: 'Terrain intelligence · Version 1.0.0',
-      action: () => {},
+      action: () => setInfoModal('about'),
     },
     {
       icon: <Feather name="shield" size={20} color="#334155" />,
       title: 'Privacy & Security',
       subtitle: 'Location permissions & personal data',
-      action: () => {},
+      action: () => setInfoModal('privacy'),
     },
   ];
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
-      <HeaderBar title="Profile & Settings" variant="sub-light" />
+      <HeaderBar title={t('profile_settings_title')} variant="sub-light" />
 
       <ScrollView
         style={styles.container}
@@ -88,7 +115,13 @@ export function CitizenProfileScreen() {
               <Text style={styles.roleBadgeText}>{currentUser?.role || 'CITIZEN'}</Text>
             </View>
           </View>
-          <TouchableOpacity style={styles.editProfileBtn}>
+          <TouchableOpacity
+            style={styles.editProfileBtn}
+            onPress={() => {
+              setEditName(citizenName || '');
+              setEditPhone(citizenPhone || '');
+              setEditModalOpen(true);
+            }}>
             <Feather name="edit-2" size={18} color="#64748B" />
           </TouchableOpacity>
         </View>
@@ -125,7 +158,9 @@ export function CitizenProfileScreen() {
           <View style={styles.offlineBannerInfo}>
             <Text style={styles.offlineBannerTitle}>Offline Maps Available</Text>
             <Text style={styles.offlineBannerSub}>
-              Meghalaya downloaded · View offline readiness →
+              {offlinePacks.length > 0
+                ? `${offlinePacks.length} offline pack${offlinePacks.length > 1 ? 's' : ''} saved · View offline readiness →`
+                : 'Download OSM map packs for offline use →'}
             </Text>
           </View>
         </TouchableOpacity>
@@ -152,6 +187,92 @@ export function CitizenProfileScreen() {
         </TouchableOpacity>
 
       </ScrollView>
+
+      <LanguagePickerModal visible={langModalOpen} onClose={() => setLangModalOpen(false)} />
+      <EmergencyContactsModal visible={contactsModalOpen} onClose={() => setContactsModalOpen(false)} />
+
+      {/* Edit Profile Modal */}
+      <Modal visible={editModalOpen} transparent animationType="fade" onRequestClose={() => setEditModalOpen(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20, gap: 10 }}>
+            <Text style={{ fontSize: 17, fontWeight: '700', color: '#0F172A' }}>Edit Profile</Text>
+            <TextInput
+              value={editName}
+              onChangeText={setEditName}
+              placeholder="Full Name"
+              style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, padding: 10, fontSize: 14, color: '#0F172A' }}
+            />
+            <TextInput
+              value={editPhone}
+              onChangeText={setEditPhone}
+              placeholder="Phone (+91...)"
+              keyboardType="phone-pad"
+              style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, padding: 10, fontSize: 14, color: '#0F172A' }}
+            />
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+              <TouchableOpacity
+                style={{ flex: 1, padding: 12, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center' }}
+                onPress={() => setEditModalOpen(false)}>
+                <Text style={{ fontWeight: '700', color: '#334155' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ flex: 1, padding: 12, borderRadius: 10, backgroundColor: '#00875A', alignItems: 'center' }}
+                disabled={savingProfile}
+                onPress={async () => {
+                  setSavingProfile(true);
+                  try {
+                    await updateUserProfile(editName.trim(), editPhone.trim());
+                    setEditModalOpen(false);
+                    Alert.alert('Saved', 'Profile updated.');
+                  } catch (err: any) {
+                    Alert.alert('Update Failed', err?.message || 'Could not update profile.');
+                  } finally {
+                    setSavingProfile(false);
+                  }
+                }}>
+                <Text style={{ fontWeight: '700', color: '#FFFFFF' }}>{savingProfile ? 'Saving...' : 'Save'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Help / About / Privacy Info Modal */}
+      <Modal visible={infoModal !== null} transparent animationType="fade" onRequestClose={() => setInfoModal(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20, gap: 10 }}>
+            <Text style={{ fontSize: 17, fontWeight: '700', color: '#0F172A' }}>
+              {infoModal === 'help'
+                ? 'Landslide Safety & Reporting Guide'
+                : infoModal === 'about'
+                ? 'About GeoSense'
+                : 'Privacy & Security'}
+            </Text>
+            <Text style={{ fontSize: 13, color: '#334155', lineHeight: 20 }}>
+              {infoModal === 'help'
+                ? '• Before: Watch for tilted trees, ground cracks, muddy spring water, and intense 24h rainfall.\n• During: Move away from steep slopes/drainage paths immediately. Call 112 or SDMA (1070).\n• Reporting: Submit photos and exact GPS coordinates in GeoSense. If offline, reports queue locally and auto-sync when internet returns.'
+                : infoModal === 'about'
+                ? 'GeoSense v1.0.0 — AI-Powered Landslide Risk Assessment, Prediction & Management System.\n\nIntegrates Sentinel-2 satellite detection, multimodal terrain susceptibility, Open-Meteo rainfall fusion, offline SQLite + OpenStreetMap caching, and Supabase online sync.\n\nNote: Risk scores are provisional heuristic indices, not calibrated probabilities.'
+                : `• GPS Permission: ${deviceLocation ? 'Granted (Device GPS active)' : 'Manual / Not granted'}\n• Token Storage: Encrypted via Expo SecureStore on device\n• Offline Cache: Stored locally in SQLite (geosense_offline.db) for emergency access without internet.`}
+            </Text>
+            {infoModal === 'privacy' && (
+              <TouchableOpacity
+                style={{ padding: 11, borderRadius: 10, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#00875A', alignItems: 'center' }}
+                onPress={async () => {
+                  const ok = await requestDeviceGpsLocation(true);
+                  Alert.alert('Location Check', ok ? 'Device GPS location updated.' : 'Using manual location selection.');
+                }}>
+                <Text style={{ fontWeight: '700', color: '#065F46' }}>Refresh GPS Permission</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={{ padding: 12, borderRadius: 10, backgroundColor: '#0F172A', alignItems: 'center' }}
+              onPress={() => setInfoModal(null)}>
+              <Text style={{ fontWeight: '700', color: '#FFFFFF' }}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

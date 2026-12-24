@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import {
   Feather,
@@ -43,6 +44,7 @@ export function CitizenHomeScreen() {
     lastRefreshError,
     isOnline,
     refreshDashboard,
+    t,
     offlineQueue,
     syncOfflineQueueNow,
     dismissFailedQueue,
@@ -51,6 +53,7 @@ export function CitizenHomeScreen() {
   const [selectedHorizon, setSelectedHorizon] = useState<'Current Risk' | 'Next 6 Hours' | 'Next 24 Hours'>('Next 6 Hours');
   const [refreshingPull, setRefreshingPull] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [syncingQueue, setSyncingQueue] = useState(false);
 
   const risk = dashboardBundle?.risk;
   const hasValidRisk =
@@ -152,7 +155,7 @@ export function CitizenHomeScreen() {
         {/* Greeting & Location */}
         <View style={styles.greetingSection}>
           <Text style={styles.greetingTitle}>
-            Hello{citizenName ? `, ${citizenName.split(' ')[0]}` : ''}!
+            {t('hello_prefix').replace(',', '')}{citizenName ? `, ${citizenName.split(' ')[0]}` : ''}!
           </Text>
           <View style={styles.locationRow}>
             <TouchableOpacity
@@ -195,10 +198,33 @@ export function CitizenHomeScreen() {
 
         {/* Pending Offline Queue Banner */}
         {queuedCount > 0 && (
-          <TouchableOpacity style={styles.queueBanner} onPress={() => syncOfflineQueueNow(true)} activeOpacity={0.8}>
+          <TouchableOpacity
+            style={styles.queueBanner}
+            disabled={syncingQueue}
+            onPress={async () => {
+              setSyncingQueue(true);
+              try {
+                const res = await syncOfflineQueueNow(true);
+                if (res.synced > 0) {
+                  refreshDashboard(false);
+                  Alert.alert('Synced', `${res.synced} queued report(s) sent to GeoSense authorities.`);
+                } else if (res.remaining > 0 || res.failed > 0) {
+                  const errItem = res.queue.find((q) => q.lastError);
+                  Alert.alert(
+                    'Sync Pending',
+                    errItem?.lastError || 'Could not reach backend server. Will retry automatically when online.'
+                  );
+                }
+              } finally {
+                setSyncingQueue(false);
+              }
+            }}
+            activeOpacity={0.8}>
             <Feather name="upload-cloud" size={16} color="#065F46" />
             <Text style={styles.queueBannerText}>
-              {queuedCount} queued report{queuedCount > 1 ? 's' : ''} waiting to sync. Tap to sync now.
+              {syncingQueue
+                ? 'Syncing queued report(s)...'
+                : `${queuedCount} queued report${queuedCount > 1 ? 's' : ''} waiting to sync. Tap to sync now.`}
             </Text>
           </TouchableOpacity>
         )}
@@ -254,38 +280,38 @@ export function CitizenHomeScreen() {
 
         {/* Quick Actions */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Quick Actions</Text>
+          <Text style={styles.sectionTitle}>{t('quick_actions')}</Text>
         </View>
 
         <View style={styles.quickActionsGrid}>
           <TouchableOpacity style={styles.actionCard} onPress={() => navigate('map')} activeOpacity={0.75}>
             <View style={styles.actionIconBox}><Feather name="map" size={24} color="#00875A" /></View>
-            <Text style={styles.actionLabel}>Risk Map</Text>
+            <Text style={styles.actionLabel}>{t('action_live_risk_map').replace('\n', ' ')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.actionCard} onPress={() => navigate('offline-maps')} activeOpacity={0.75}>
             <View style={styles.actionIconBox}><Feather name="download" size={24} color="#00875A" /></View>
-            <Text style={styles.actionLabel}>Offline Maps</Text>
+            <Text style={styles.actionLabel}>{t('action_offline_maps').replace('\n', ' ')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.actionCard} onPress={() => navigate('report-incident-1')} activeOpacity={0.75}>
             <View style={styles.actionIconBox}><Feather name="camera" size={24} color="#00875A" /></View>
-            <Text style={styles.actionLabel}>Report Incident</Text>
+            <Text style={styles.actionLabel}>{t('action_report_incident').replace('\n', ' ')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.actionCard} onPress={() => navigate('resources')} activeOpacity={0.75}>
             <View style={styles.actionIconBox}><MaterialCommunityIcons name="hospital-box-outline" size={24} color="#00875A" /></View>
-            <Text style={styles.actionLabel}>Nearby Resources</Text>
+            <Text style={styles.actionLabel}>{t('action_nearby_resources').replace('\n', ' ')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.actionCard} onPress={() => navigate('safety-outlook')} activeOpacity={0.75}>
             <View style={styles.actionIconBox}><Feather name="cloud-rain" size={24} color="#00875A" /></View>
-            <Text style={styles.actionLabel}>Weather</Text>
+            <Text style={styles.actionLabel}>{t('action_safety_outlook')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.actionCard} onPress={() => navigate('alerts')} activeOpacity={0.75}>
             <View style={styles.actionIconBox}><Feather name="bell" size={24} color="#00875A" /></View>
-            <Text style={styles.actionLabel}>Alerts</Text>
+            <Text style={styles.actionLabel}>{t('nav_alerts')}</Text>
           </TouchableOpacity>
         </View>
 

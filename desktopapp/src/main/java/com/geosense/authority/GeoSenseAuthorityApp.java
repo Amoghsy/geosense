@@ -2387,9 +2387,189 @@ public class GeoSenseAuthorityApp extends Application {
     // PAGE 9: SYSTEM ADMINISTRATION (STRUCTURED AUDIT TABLE)
     // =========================================================
     private Node buildAdminPage() {
+        ObservableList<String[]> officerRows = FXCollections.observableArrayList();
+        TableView<String[]> offTable = new TableView<>(officerRows);
+        offTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        offTable.setPrefHeight(260);
+
+        TableColumn<String[], String> oc1 = new TableColumn<>("Officer Code"); oc1.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[1])); oc1.setMaxWidth(115);
+        TableColumn<String[], String> oc2 = new TableColumn<>("Full Name"); oc2.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[2]));
+        TableColumn<String[], String> oc3 = new TableColumn<>("Email"); oc3.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[3]));
+        TableColumn<String[], String> oc4 = new TableColumn<>("State"); oc4.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[4])); oc4.setMaxWidth(130);
+        TableColumn<String[], String> oc5 = new TableColumn<>("District"); oc5.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[5]));
+        TableColumn<String[], String> oc6 = new TableColumn<>("Phone"); oc6.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[6])); oc6.setMaxWidth(120);
+        TableColumn<String[], String> oc7 = new TableColumn<>("Status"); oc7.setCellValueFactory(d -> new SimpleStringProperty(d.getValue()[7])); oc7.setMaxWidth(95);
+        offTable.getColumns().addAll(oc1, oc2, oc3, oc4, oc5, oc6, oc7);
+
+        Label offStatus = new Label("Manage Field Officer accounts (creates/updates users in online Supabase DB).");
+        offStatus.setStyle("-fx-text-fill:#475569;-fx-font-size:12px;");
+
+        Runnable reloadOfficers = () -> runAsync(() -> {
+            try {
+                String json = api.getFieldOfficers();
+                List<String> objs = ApiClient.splitJsonObjectsInArray(json, "officers");
+                List<String[]> parsed = new ArrayList<>();
+                for (String o : objs) {
+                    String activeNum = ApiClient.extractJsonNumber(o, "is_active");
+                    boolean isAct = !"0".equals(activeNum);
+                    parsed.add(new String[] {
+                            ApiClient.extractJsonString(o, "user_id"),
+                            ApiClient.extractJsonString(o, "officer_code"),
+                            ApiClient.extractJsonString(o, "full_name"),
+                            ApiClient.extractJsonString(o, "email"),
+                            ApiClient.extractJsonString(o, "assigned_state"),
+                            ApiClient.extractJsonString(o, "assigned_district"),
+                            ApiClient.extractJsonString(o, "phone"),
+                            isAct ? "ACTIVE" : "DISABLED"
+                    });
+                }
+                Platform.runLater(() -> {
+                    officerRows.setAll(parsed);
+                    offStatus.setText("Loaded " + parsed.size() + " field officer accounts.");
+                });
+            } catch (Exception ex) {
+                Platform.runLater(() -> offStatus.setText("Failed to load officers: " + ex.getMessage()));
+            }
+        });
+
+        Button addOffBtn = new Button("+ Add Field Officer");
+        addOffBtn.setStyle(BTN_PRIMARY);
+        addOffBtn.setOnAction(e -> {
+            Dialog<ButtonType> dlg = new Dialog<>();
+            dlg.setTitle("Add Field Officer User");
+            TextField nameF = new TextField(); nameF.setPromptText("Full Name");
+            TextField emailF = new TextField(); emailF.setPromptText("officer@geosense.in");
+            PasswordField passF = new PasswordField(); passF.setPromptText("Min 6 chars");
+            TextField codeF = new TextField(); codeF.setPromptText("e.g. FO-3012");
+            ComboBox<String> stateCb = new ComboBox<>(FXCollections.observableArrayList(
+                    "Meghalaya", "Sikkim", "Assam", "Arunachal Pradesh", "Manipur", "Mizoram", "Nagaland", "Tripura"
+            ));
+            stateCb.setValue("Meghalaya");
+            TextField distF = new TextField(); distF.setPromptText("East Khasi Hills");
+            TextField phoneF = new TextField(); phoneF.setPromptText("+91...");
+
+            GridPane g = new GridPane(); g.setHgap(10); g.setVgap(10); g.setPadding(new Insets(12));
+            g.add(new Label("Full Name:"), 0, 0); g.add(nameF, 1, 0);
+            g.add(new Label("Email:"), 0, 1); g.add(emailF, 1, 1);
+            g.add(new Label("Password:"), 0, 2); g.add(passF, 1, 2);
+            g.add(new Label("Officer Code:"), 0, 3); g.add(codeF, 1, 3);
+            g.add(new Label("Assigned State:"), 0, 4); g.add(stateCb, 1, 4);
+            g.add(new Label("District:"), 0, 5); g.add(distF, 1, 5);
+            g.add(new Label("Phone:"), 0, 6); g.add(phoneF, 1, 6);
+            dlg.getDialogPane().setContent(g);
+            dlg.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+            dlg.showAndWait().ifPresent(bt -> {
+                if (bt == ButtonType.OK) {
+                    runAsync(() -> {
+                        try {
+                            api.createFieldOfficer(
+                                    nameF.getText().trim(), emailF.getText().trim(), passF.getText(),
+                                    codeF.getText().trim(), stateCb.getValue(), distF.getText().trim(), phoneF.getText().trim()
+                            );
+                            reloadOfficers.run();
+                            Platform.runLater(() -> offStatus.setText("Created field officer " + codeF.getText().trim().toUpperCase()));
+                        } catch (Exception ex) {
+                            Platform.runLater(() -> offStatus.setText("Create failed: " + ex.getMessage()));
+                        }
+                    });
+                }
+            });
+        });
+
+        Button editOffBtn = new Button("Edit / Reset Password");
+        editOffBtn.setStyle(BTN_SECONDARY);
+        editOffBtn.setOnAction(e -> {
+            String[] sel = offTable.getSelectionModel().getSelectedItem();
+            if (sel == null) { offStatus.setText("Select a field officer row first."); return; }
+            Dialog<ButtonType> dlg = new Dialog<>();
+            dlg.setTitle("Edit Field Officer: " + sel[1]);
+            TextField nameF = new TextField(sel[2]);
+            TextField codeF = new TextField(sel[1]);
+            TextField stateF = new TextField(sel[4]);
+            TextField distF = new TextField(sel[5]);
+            TextField phoneF = new TextField(sel[6]);
+            PasswordField passF = new PasswordField(); passF.setPromptText("Leave blank to keep password");
+
+            GridPane g = new GridPane(); g.setHgap(10); g.setVgap(10); g.setPadding(new Insets(12));
+            g.add(new Label("Full Name:"), 0, 0); g.add(nameF, 1, 0);
+            g.add(new Label("Officer Code:"), 0, 1); g.add(codeF, 1, 1);
+            g.add(new Label("State:"), 0, 2); g.add(stateF, 1, 2);
+            g.add(new Label("District:"), 0, 3); g.add(distF, 1, 3);
+            g.add(new Label("Phone:"), 0, 4); g.add(phoneF, 1, 4);
+            g.add(new Label("New Password:"), 0, 5); g.add(passF, 1, 5);
+            dlg.getDialogPane().setContent(g);
+            dlg.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+            dlg.showAndWait().ifPresent(bt -> {
+                if (bt == ButtonType.OK) {
+                    runAsync(() -> {
+                        try {
+                            api.updateFieldOfficer(
+                                    sel[0], nameF.getText().trim(), codeF.getText().trim(),
+                                    stateF.getText().trim(), distF.getText().trim(), phoneF.getText().trim(),
+                                    null, passF.getText()
+                            );
+                            reloadOfficers.run();
+                            Platform.runLater(() -> offStatus.setText("Updated officer " + codeF.getText().trim()));
+                        } catch (Exception ex) {
+                            Platform.runLater(() -> offStatus.setText("Update failed: " + ex.getMessage()));
+                        }
+                    });
+                }
+            });
+        });
+
+        Button toggleOffBtn = new Button("Toggle Active");
+        toggleOffBtn.setStyle(BTN_SECONDARY);
+        toggleOffBtn.setOnAction(e -> {
+            String[] sel = offTable.getSelectionModel().getSelectedItem();
+            if (sel == null) { offStatus.setText("Select a field officer row first."); return; }
+            int nextActive = "ACTIVE".equals(sel[7]) ? 0 : 1;
+            runAsync(() -> {
+                try {
+                    api.updateFieldOfficer(sel[0], null, null, null, null, null, nextActive, null);
+                    reloadOfficers.run();
+                } catch (Exception ex) {
+                    Platform.runLater(() -> offStatus.setText("Status update failed: " + ex.getMessage()));
+                }
+            });
+        });
+
+        Button delOffBtn = new Button("Delete Officer");
+        delOffBtn.setStyle(BTN_DANGER);
+        delOffBtn.setOnAction(e -> {
+            String[] sel = offTable.getSelectionModel().getSelectedItem();
+            if (sel == null) { offStatus.setText("Select a field officer row first."); return; }
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "Delete field officer " + sel[1] + " (" + sel[2] + ")?", ButtonType.YES, ButtonType.NO);
+            confirm.showAndWait().ifPresent(bt -> {
+                if (bt == ButtonType.YES) {
+                    runAsync(() -> {
+                        try {
+                            api.deleteFieldOfficer(sel[0]);
+                            reloadOfficers.run();
+                        } catch (Exception ex) {
+                            Platform.runLater(() -> offStatus.setText("Delete failed: " + ex.getMessage()));
+                        }
+                    });
+                }
+            });
+        });
+
+        Button refOffBtn = new Button("Refresh Officers");
+        refOffBtn.setStyle(BTN_SECONDARY);
+        refOffBtn.setOnAction(e -> reloadOfficers.run());
+
+        VBox officerCard = new VBox(10,
+                new Label("Field Officer User Management") {{ setStyle("-fx-font-weight:bold;-fx-font-size:15px;-fx-text-fill:#0F172A;"); }},
+                new HBox(10, addOffBtn, editOffBtn, toggleOffBtn, delOffBtn, refOffBtn) {{ setAlignment(Pos.CENTER_LEFT); }},
+                offStatus,
+                offTable);
+        officerCard.setStyle(CARD_STYLE);
+
         TableView<AuditRow> audTable = new TableView<>(auditRows);
         audTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        audTable.setPrefHeight(420);
+        audTable.setPrefHeight(300);
         TableColumn<AuditRow, String> ac1 = new TableColumn<>("Timestamp (UTC)"); ac1.setCellValueFactory(d -> d.getValue().timestamp); ac1.setPrefWidth(170);
         TableColumn<AuditRow, String> ac2 = new TableColumn<>("Actor Role"); ac2.setCellValueFactory(d -> d.getValue().actorRole); ac2.setPrefWidth(110);
         TableColumn<AuditRow, String> ac3 = new TableColumn<>("Action"); ac3.setCellValueFactory(d -> d.getValue().action); ac3.setPrefWidth(210);
@@ -2397,14 +2577,16 @@ public class GeoSenseAuthorityApp extends Application {
         TableColumn<AuditRow, String> ac5 = new TableColumn<>("Target ID"); ac5.setCellValueFactory(d -> d.getValue().targetId); ac5.setPrefWidth(150);
         audTable.getColumns().addAll(ac1, ac2, ac3, ac4, ac5);
 
-        Label sysInfo = new Label("Backend API: " + api.getBaseUrl() + "  |  Database: SQLite (geosense.db) + PostGIS DDL ready");
+        Label sysInfo = new Label("Backend API: " + api.getBaseUrl() + "  |  Online DB: Supabase PostgreSQL  |  Offline Fallback: SQLite");
         sysInfo.setStyle("-fx-text-fill:#475569;-fx-font-size:12px;");
 
         VBox card = new VBox(12,
                 new Label("System Settings & Administrative Audit Log") {{ setStyle("-fx-font-weight:bold;-fx-font-size:15px;-fx-text-fill:#0F172A;"); }},
                 sysInfo, audTable);
         card.setStyle(CARD_STYLE);
-        return card;
+
+        reloadOfficers.run();
+        return new VBox(14, officerCard, card);
     }
 
     // =========================================================

@@ -5,7 +5,7 @@ import { Ionicons, Feather } from '@expo/vector-icons';
 import { useApp, TabName } from '@/context/AppContext';
 
 export function BottomNavBar() {
-  const { role, activeTab, navigate, currentScreen } = useApp();
+  const { role, activeTab, navigate, currentScreen, t } = useApp();
   const insets = useSafeAreaInsets();
 
   // Do not show bottom nav on full-screen flows like Login Portal, Officer Login, or step-by-step reporting
@@ -54,7 +54,7 @@ export function BottomNavBar() {
           />
         </View>
         <Text style={[styles.tabLabel, activeTab === 'home' && styles.tabLabelActive]}>
-          Home
+          {t('nav_home')}
         </Text>
       </TouchableOpacity>
 
@@ -72,7 +72,7 @@ export function BottomNavBar() {
             />
           </View>
           <Text style={[styles.tabLabel, activeTab === 'map' && styles.tabLabelActive]}>
-            Map
+            {t('nav_map')}
           </Text>
         </TouchableOpacity>
       ) : (
@@ -88,7 +88,7 @@ export function BottomNavBar() {
             />
           </View>
           <Text style={[styles.tabLabel, activeTab === 'missions' && styles.tabLabelActive]}>
-            Missions
+            {t('nav_missions')}
           </Text>
         </TouchableOpacity>
       )}
@@ -106,7 +106,7 @@ export function BottomNavBar() {
           />
         </View>
         <Text style={[styles.tabLabel, activeTab === 'alerts' && styles.tabLabelActive]}>
-          Alerts
+          {t('nav_alerts')}
         </Text>
       </TouchableOpacity>
 
@@ -123,7 +123,7 @@ export function BottomNavBar() {
           />
         </View>
         <Text style={[styles.tabLabel, activeTab === 'profile' && styles.tabLabelActive]}>
-          Profile
+          {t('nav_profile')}
         </Text>
       </TouchableOpacity>
     </View>

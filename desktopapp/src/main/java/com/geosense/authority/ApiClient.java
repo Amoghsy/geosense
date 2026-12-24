@@ -184,6 +184,45 @@ public class ApiClient {
         return request("DELETE", "/resources/" + resourceId + "?role=authority", null);
     }
 
+    // ---- Field Officer User Management ----
+    public String getFieldOfficers() throws Exception {
+        return request("GET", "/authority/officers", null);
+    }
+
+    public String createFieldOfficer(
+            String fullName, String email, String password, String officerCode,
+            String assignedState, String assignedDistrict, String phone
+    ) throws Exception {
+        String body = String.format(
+                "{\"full_name\":\"%s\",\"email\":\"%s\",\"password\":\"%s\",\"officer_code\":\"%s\",\"assigned_state\":\"%s\",\"assigned_district\":\"%s\",\"phone\":\"%s\"}",
+                escapeJson(fullName), escapeJson(email), escapeJson(password), escapeJson(officerCode),
+                escapeJson(assignedState), escapeJson(assignedDistrict == null ? "" : assignedDistrict),
+                escapeJson(phone == null ? "" : phone)
+        );
+        return request("POST", "/authority/officers", body);
+    }
+
+    public String updateFieldOfficer(
+            String userId, String fullName, String officerCode, String assignedState,
+            String assignedDistrict, String phone, Integer isActive, String newPassword
+    ) throws Exception {
+        StringBuilder sb = new StringBuilder("{");
+        if (fullName != null) sb.append("\"full_name\":\"").append(escapeJson(fullName)).append("\",");
+        if (officerCode != null) sb.append("\"officer_code\":\"").append(escapeJson(officerCode)).append("\",");
+        if (assignedState != null) sb.append("\"assigned_state\":\"").append(escapeJson(assignedState)).append("\",");
+        if (assignedDistrict != null) sb.append("\"assigned_district\":\"").append(escapeJson(assignedDistrict)).append("\",");
+        if (phone != null) sb.append("\"phone\":\"").append(escapeJson(phone)).append("\",");
+        if (isActive != null) sb.append("\"is_active\":").append(isActive).append(",");
+        if (newPassword != null && !newPassword.isEmpty()) sb.append("\"password\":\"").append(escapeJson(newPassword)).append("\",");
+        if (sb.charAt(sb.length() - 1) == ',') sb.deleteCharAt(sb.length() - 1);
+        sb.append("}");
+        return request("PATCH", "/authority/officers/" + userId, sb.toString());
+    }
+
+    public String deleteFieldOfficer(String userId) throws Exception {
+        return request("DELETE", "/authority/officers/" + userId, null);
+    }
+
     public String getResourceHistory(String resourceId) throws Exception {
         return request("GET", "/resources/" + resourceId + "/history?role=authority", null);
     }

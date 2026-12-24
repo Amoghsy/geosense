@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import * as FileSystem from 'expo-file-system/legacy';
 
 function resolveDefaultApiBase(): string {
   const envUrl =
@@ -369,27 +370,73 @@ class GeoSenseApiClient {
     client_operation_id?: string;
     photoUri?: string;
   }) {
-    const form = new FormData();
-    form.append('incident_category', payload.incident_category);
-    form.append('description', payload.description);
-    form.append('latitude', String(payload.latitude));
-    form.append('longitude', String(payload.longitude));
-    if (payload.location_name) form.append('location_name', payload.location_name);
-    if (payload.state) form.append('state', payload.state);
-    if (payload.district) form.append('district', payload.district);
-    if (payload.incident_time) form.append('incident_time', payload.incident_time);
-    if (payload.contact_info) form.append('contact_info', payload.contact_info);
-    if (payload.client_operation_id) form.append('client_operation_id', payload.client_operation_id);
-    if (payload.photoUri) {
-      const filename = payload.photoUri.split('/').pop() || 'incident.jpg';
-      const ext = filename.split('.').pop()?.toLowerCase() || 'jpg';
-      const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
-      form.append('photo', {
-        uri: payload.photoUri,
-        name: filename,
-        type: mime,
-      } as any);
+    const params: Record<string, string> = {
+      incident_category: payload.incident_category,
+      description: payload.description,
+      latitude: String(payload.latitude),
+      longitude: String(payload.longitude),
+    };
+    if (payload.location_name) params.location_name = payload.location_name;
+    if (payload.state) params.state = payload.state;
+    if (payload.district) params.district = payload.district;
+    if (payload.incident_time) params.incident_time = payload.incident_time;
+    if (payload.contact_info) params.contact_info = payload.contact_info;
+    if (payload.client_operation_id) params.client_operation_id = payload.client_operation_id;
+
+    if (payload.photoUri && Platform.OS !== 'web') {
+      let fileExists = false;
+      try {
+        const info = await FileSystem.getInfoAsync(payload.photoUri);
+        fileExists = Boolean(info.exists);
+      } catch {
+        fileExists = false;
+      }
+      if (fileExists) {
+        let uploadRes: FileSystem.FileSystemUploadResult;
+        try {
+          uploadRes = await FileSystem.uploadAsync(
+            `${this.baseUrl}/incidents`,
+            payload.photoUri,
+            {
+              httpMethod: 'POST',
+              uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+              fieldName: 'photo',
+              headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+              parameters: params,
+            }
+          );
+        } catch (err: any) {
+          throw new ApiError(err?.message || 'Network upload failed', 0, true);
+        }
+
+        let data: any = null;
+        try {
+          data = uploadRes.body ? JSON.parse(uploadRes.body) : {};
+        } catch {
+          data = { detail: uploadRes.body || 'Invalid server response' };
+        }
+        if (uploadRes.status === 401) {
+          this.setToken(null);
+        }
+        if (uploadRes.status < 200 || uploadRes.status >= 300) {
+          const detailMsg =
+            typeof data?.detail === 'string'
+              ? data.detail
+              : Array.isArray(data?.detail)
+              ? data.detail.map((d: any) => d?.msg || JSON.stringify(d)).join('; ')
+              : '';
+          throw new ApiError(
+            detailMsg || `GeoSense API request failed (${uploadRes.status})`,
+            uploadRes.status,
+            false
+          );
+        }
+        return data as { success: boolean; incident_id: string; status: string; created_at: string };
+      }
     }
+
+    const form = new FormData();
+    Object.entries(params).forEach(([k, v]) => form.append(k, v));
 
     return this.request<{ success: boolean; incident_id: string; status: string; created_at: string }>(
       '/incidents',
@@ -533,6 +580,7 @@ class GeoSenseApiClient {
     push_enabled?: boolean;
     preferred_state?: string;
     preferred_district?: string;
+    preferred_language?: string;
     latitude?: number;
     longitude?: number;
   }) {

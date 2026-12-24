@@ -359,6 +359,26 @@ export async function loadOfflineQueue(): Promise<QueuedOperation[]> {
       if (rows.length > 0) {
         return rows.map((r) => JSON.parse(r.payload_json) as QueuedOperation);
       }
+      // Only migrate from legacy AsyncStorage once
+      const migrated = await db.getFirstAsync<{ value: string }>(
+        'SELECT value FROM kv_store WHERE key = ?',
+        ['migrated_offline_queue']
+      );
+      if (migrated) return [];
+      const legacyRaw = await AsyncStorage.getItem(PREFIX + 'offline_queue');
+      await db.runAsync(
+        'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
+        ['migrated_offline_queue', '1', new Date().toISOString()]
+      );
+      if (legacyRaw) {
+        await AsyncStorage.removeItem(PREFIX + 'offline_queue').catch(() => {});
+        const arr = JSON.parse(legacyRaw);
+        if (Array.isArray(arr) && arr.length > 0) {
+          await saveOfflineQueue(arr);
+          return arr;
+        }
+      }
+      return [];
     }
   } catch {
     // fallback below
@@ -408,4 +428,34 @@ export async function saveIncidentDraft(draft: any | null): Promise<void> {
     return;
   }
   await setItem('incident_draft', JSON.stringify(draft));
+}
+
+export async function loadAppLanguage(): Promise<string | null> {
+  return await getItem('app_language');
+}
+
+export async function saveAppLanguage(lang: string): Promise<void> {
+  await setItem('app_language', lang);
+}
+
+export interface EmergencyContactItem {
+  id: string;
+  name: string;
+  phone: string;
+  relation: string;
+}
+
+export async function loadEmergencyContacts(): Promise<EmergencyContactItem[]> {
+  const raw = await getItem('emergency_contacts');
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveEmergencyContacts(contacts: EmergencyContactItem[]): Promise<void> {
+  await setItem('emergency_contacts', JSON.stringify(contacts));
 }

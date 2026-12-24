@@ -10,11 +10,17 @@ import {
 } from 'react-native';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { HeaderBar } from '@/components/HeaderBar';
+import { LanguagePickerModal } from '@/components/LanguagePickerModal';
+import { EmergencyContactsModal } from '@/components/EmergencyContactsModal';
 import { useApp, formatRelativeTime } from '@/context/AppContext';
 import { geoSenseApi } from '@/services/api';
+import { getLanguageOption } from '@/services/i18n';
 
 export function OfficerProfileScreen() {
-  const { logoutOfficer, navigate, officerId, currentUser } = useApp();
+  const { logoutOfficer, navigate, officerId, currentUser, language, t } = useApp();
+  const [langModalOpen, setLangModalOpen] = useState(false);
+  const [contactsModalOpen, setContactsModalOpen] = useState(false);
+  const activeLang = getLanguageOption(language);
   const [criticalAlertsEnabled, setCriticalAlertsEnabled] = useState(true);
   const [inspections, setInspections] = useState<any[]>([]);
   const [verifiedCount, setVerifiedCount] = useState(0);
@@ -194,6 +200,40 @@ export function OfficerProfileScreen() {
             </View>
             <Feather name="chevron-right" size={18} color="#94A3B8" />
           </TouchableOpacity>
+
+          <View style={styles.historyDivider} />
+
+          {/* Language Preferences */}
+          <TouchableOpacity
+            style={styles.settingRow}
+            onPress={() => setLangModalOpen(true)}
+            activeOpacity={0.7}>
+            <View style={styles.settingIconBox}>
+              <MaterialCommunityIcons name="translate" size={20} color="#0F172A" />
+            </View>
+            <View style={styles.settingInfo}>
+              <Text style={styles.settingTitle}>{t('language_preferences')}</Text>
+              <Text style={styles.settingSub}>{activeLang.nativeLabel} ({activeLang.label})</Text>
+            </View>
+            <Feather name="chevron-right" size={18} color="#94A3B8" />
+          </TouchableOpacity>
+
+          <View style={styles.historyDivider} />
+
+          {/* Emergency Contacts */}
+          <TouchableOpacity
+            style={styles.settingRow}
+            onPress={() => setContactsModalOpen(true)}
+            activeOpacity={0.7}>
+            <View style={styles.settingIconBox}>
+              <Ionicons name="call-outline" size={20} color="#0F172A" />
+            </View>
+            <View style={styles.settingInfo}>
+              <Text style={styles.settingTitle}>Emergency Contacts</Text>
+              <Text style={styles.settingSub}>112, SDMA, DDMA & personal contacts</Text>
+            </View>
+            <Feather name="chevron-right" size={18} color="#94A3B8" />
+          </TouchableOpacity>
         </View>
 
         {/* Log Out Button */}
@@ -202,7 +242,7 @@ export function OfficerProfileScreen() {
           onPress={logoutOfficer}
           activeOpacity={0.8}>
           <Feather name="log-out" size={18} color="#0F172A" />
-          <Text style={styles.logoutBtnText}>Log out</Text>
+          <Text style={styles.logoutBtnText}>{t('sign_out')}</Text>
         </TouchableOpacity>
 
         <Text style={styles.versionFooter}>
@@ -210,6 +250,9 @@ export function OfficerProfileScreen() {
         </Text>
 
       </ScrollView>
+
+      <LanguagePickerModal visible={langModalOpen} onClose={() => setLangModalOpen(false)} />
+      <EmergencyContactsModal visible={contactsModalOpen} onClose={() => setContactsModalOpen(false)} />
     </SafeAreaView>
   );
 }

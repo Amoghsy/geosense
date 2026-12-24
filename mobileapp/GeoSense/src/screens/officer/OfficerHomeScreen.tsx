@@ -14,7 +14,7 @@ import { useApp, formatRelativeTime } from '@/context/AppContext';
 import { geoSenseApi } from '@/services/api';
 
 export function OfficerHomeScreen() {
-  const { navigate, currentUser, officerId } = useApp();
+  const { navigate, currentUser, officerId, t } = useApp();
   const [dashboard, setDashboard] = useState<any | null>(null);
   const [alertsCount, setAlertsCount] = useState<number>(0);
   const [lastSynced, setLastSynced] = useState<string>('Syncing...');
@@ -36,8 +36,10 @@ export function OfficerHomeScreen() {
   useEffect(() => {
     if (geoSenseApi.getToken()) {
       loadDashboard();
+    } else {
+      setLastSynced('Sign in to sync');
     }
-  }, []);
+  }, [currentUser?.user_id]);
 
   const handleSyncData = async () => {
     await loadDashboard();
@@ -81,13 +83,13 @@ export function OfficerHomeScreen() {
           <Text style={styles.dateText}>{todayStr}</Text>
           <View style={styles.onDutyBadge}>
             <View style={styles.onDutyDot} />
-            <Text style={styles.onDutyText}>On Duty</Text>
+            <Text style={styles.onDutyText}>{t('on_duty')}</Text>
           </View>
         </View>
 
         {/* Greeting & Officer Badge */}
         <View style={styles.greetingBox}>
-          <Text style={styles.greetingTitle}>Hello, {firstName}</Text>
+          <Text style={styles.greetingTitle}>{t('hello_prefix')} {firstName}</Text>
           <Text style={styles.officerSubtitle}>
             {officerId} • {district}
           </Text>
@@ -103,9 +105,9 @@ export function OfficerHomeScreen() {
               <Ionicons name="warning-outline" size={24} color="#FFFFFF" />
             </View>
             <View>
-              <Text style={styles.activeAlertsTitle}>{alertsCount} Active Alerts</Text>
+              <Text style={styles.activeAlertsTitle}>{alertsCount} {t('active_alerts_label')}</Text>
               <Text style={styles.activeAlertsSub}>
-                {dashboard?.pending_incidents_count ?? 0} pending incidents need verification
+                {dashboard?.pending_incidents_count ?? 0} {t('pending_verification_sub')}
               </Text>
             </View>
           </View>
@@ -113,7 +115,7 @@ export function OfficerHomeScreen() {
         </TouchableOpacity>
 
         {/* Quick Actions Grid */}
-        <Text style={styles.sectionTitle}>Quick actions</Text>
+        <Text style={styles.sectionTitle}>{t('quick_actions')}</Text>
 
         <View style={styles.actionsGrid}>
           {/* 1. New Field Report */}

@@ -1,7 +1,7 @@
 import os
 from typing import Dict, Any, Tuple, Optional
 
-SUPPORTED_LANGUAGES = ("en", "hi", "kn")
+SUPPORTED_LANGUAGES = ("en", "as", "kha", "grt", "mni", "lus", "ne", "hi", "kn")
 DEFAULT_LANGUAGE = os.getenv("DEFAULT_ALERT_LANGUAGE", "en").strip().lower() or "en"
 REGIONAL_LANGUAGE = os.getenv("DEFAULT_REGIONAL_LANGUAGE", "kn").strip().lower() or "kn"
 

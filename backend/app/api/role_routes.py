@@ -5,6 +5,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Optional, Dict, Any, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, status
+from pydantic import BaseModel, Field
 
 from app.schemas.role_schema import (
     IncidentCreateRequest,
@@ -14,7 +15,7 @@ from app.schemas.role_schema import (
     InspectionUpdateRequest,
 )
 from app.schemas.agent_schema import SituationReportRequest
-from app.services.auth_service import get_current_user, require_roles, log_audit_event
+from app.services.auth_service import get_current_user, require_roles, log_audit_event, hash_password
 from app.services.weather_service import weather_service, make_location_id
 from app.ml.landslide_weather_analyzer import analyze_rainfall
 from app.ml.landslide_risk_engine import compute_dynamic_risk
@@ -255,10 +256,16 @@ async def submit_incident(
     conn = get_db_connection()
     try:
         try:
-            conn.execute("ALTER TABLE incidents ADD COLUMN client_operation_id TEXT")
+            if getattr(conn, "is_postgres", False):
+                conn.execute("ALTER TABLE incidents ADD COLUMN IF NOT EXISTS client_operation_id TEXT")
+            else:
+                conn.execute("ALTER TABLE incidents ADD COLUMN client_operation_id TEXT")
             conn.commit()
         except Exception:
-            pass
+            try:
+                conn.rollback()
+            except Exception:
+                pass
 
         if client_operation_id:
             existing_op = conn.execute(
@@ -558,17 +565,39 @@ async def officer_assignments(user: dict = Depends(require_roles("FIELD_OFFICER"
 
 @router.get("/officer/dashboard", summary="Field Officer Operational Dashboard")
 async def officer_dashboard(user: dict = Depends(require_roles("FIELD_OFFICER", "AUTHORITY", "ADMIN"))):
+    ensure_phase8_schema()
     eff_state = user.get("assigned_state")
-    inc_data = await list_officer_incidents(state=eff_state, status_filter=None, user=user)
-    insp_data = await list_inspections(state=eff_state, user=user)
-    assign_data = await officer_assignments(user=user)
+    conn = get_db_connection()
+    try:
+        if user["role"] == "FIELD_OFFICER" and eff_state:
+            inc_rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM incidents WHERE LOWER(COALESCE(state, '')) = LOWER(?) ORDER BY created_at DESC LIMIT 50",
+                    (eff_state,),
+                ).fetchall()
+            ]
+            insp_rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM field_inspections WHERE LOWER(COALESCE(state, '')) = LOWER(?) ORDER BY created_at DESC LIMIT 50",
+                    (eff_state,),
+                ).fetchall()
+            ]
+        else:
+            inc_rows = [dict(r) for r in conn.execute("SELECT * FROM incidents ORDER BY created_at DESC LIMIT 50").fetchall()]
+            insp_rows = [dict(r) for r in conn.execute("SELECT * FROM field_inspections ORDER BY created_at DESC LIMIT 50").fetchall()]
+    finally:
+        conn.close()
+
+    hotspots = gis_service.get_hotspots(state=eff_state, limit=10)
     sat_fc = gis_service.get_layer_features("phase1_detections", region=eff_state, limit=10)
     return {
         "officer": {"user_id": user["user_id"], "full_name": user["full_name"], "assigned_state": eff_state, "assigned_district": user.get("assigned_district")},
-        "pending_incidents_count": sum(1 for i in inc_data["incidents"] if i["status"] == "PENDING"),
-        "incidents": inc_data["incidents"][:10],
-        "inspections": insp_data["inspections"][:10],
-        "priority_hotspots": assign_data["priority_hotspots"],
+        "pending_incidents_count": sum(1 for i in inc_rows if i["status"] == "PENDING"),
+        "incidents": inc_rows[:10],
+        "inspections": insp_rows[:10],
+        "priority_hotspots": hotspots.get("hotspots", []),
         "satellite_detections": sat_fc.get("features", []) if sat_fc else [],
     }
 
@@ -719,3 +748,194 @@ async def list_authority_situation_reports(user: dict = Depends(require_roles("A
         }
     finally:
         conn.close()
+
+
+# ==========================================
+# PART D: FIELD OFFICER USER MANAGEMENT (ADMIN/AUTHORITY)
+# ==========================================
+
+class OfficerUserCreateRequest(BaseModel):
+    full_name: str = Field(..., min_length=2)
+    email: str = Field(..., min_length=4)
+    password: str = Field(..., min_length=6)
+    officer_code: str = Field(..., min_length=2)
+    assigned_state: str = Field(..., min_length=2)
+    assigned_district: Optional[str] = None
+    phone: Optional[str] = None
+
+
+class OfficerUserUpdateRequest(BaseModel):
+    full_name: Optional[str] = None
+    phone: Optional[str] = None
+    officer_code: Optional[str] = None
+    assigned_state: Optional[str] = None
+    assigned_district: Optional[str] = None
+    is_active: Optional[int] = None
+    password: Optional[str] = None
+
+
+@router.get("/authority/officers", summary="List All Field Officer Users")
+async def list_field_officers(user: dict = Depends(require_roles("AUTHORITY", "ADMIN"))):
+    ensure_phase8_schema()
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT user_id, email, full_name, phone, role, assigned_state, assigned_district,
+                   officer_code, is_active, created_at
+            FROM users
+            WHERE role = 'FIELD_OFFICER'
+            ORDER BY created_at DESC
+            """
+        ).fetchall()
+        officers = [dict(r) for r in rows]
+        return {"count": len(officers), "officers": officers}
+    finally:
+        conn.close()
+
+
+@router.post("/authority/officers", status_code=status.HTTP_201_CREATED, summary="Create a Field Officer User")
+async def create_field_officer(
+    req: OfficerUserCreateRequest,
+    user: dict = Depends(require_roles("AUTHORITY", "ADMIN")),
+):
+    ensure_phase8_schema()
+    email_norm = req.email.strip().lower()
+    code_norm = req.officer_code.strip().upper()
+    uid = f"usr_{uuid.uuid4().hex[:12]}"
+    now_iso = datetime.now(timezone.utc).isoformat()
+    conn = get_db_connection()
+    try:
+        dup = conn.execute(
+            "SELECT user_id FROM users WHERE LOWER(email) = ? OR UPPER(COALESCE(officer_code, '')) = ?",
+            (email_norm, code_norm),
+        ).fetchone()
+        if dup:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email or officer code already exists.",
+            )
+        conn.execute(
+            """
+            INSERT INTO users (
+                user_id, email, password_hash, full_name, phone, role,
+                assigned_state, assigned_district, officer_code, is_active, created_at
+            ) VALUES (?, ?, ?, ?, ?, 'FIELD_OFFICER', ?, ?, ?, 1, ?)
+            """,
+            (
+                uid,
+                email_norm,
+                hash_password(req.password),
+                req.full_name.strip(),
+                (req.phone or "").strip() or None,
+                req.assigned_state.strip(),
+                (req.assigned_district or "").strip() or None,
+                code_norm,
+                now_iso,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    log_audit_event(
+        user["user_id"],
+        user["role"],
+        "CREATE_FIELD_OFFICER",
+        "user",
+        uid,
+        {"officer_code": code_norm, "assigned_state": req.assigned_state.strip()},
+    )
+    return {
+        "success": True,
+        "officer": {
+            "user_id": uid,
+            "email": email_norm,
+            "full_name": req.full_name.strip(),
+            "phone": (req.phone or "").strip() or None,
+            "role": "FIELD_OFFICER",
+            "assigned_state": req.assigned_state.strip(),
+            "assigned_district": (req.assigned_district or "").strip() or None,
+            "officer_code": code_norm,
+            "is_active": 1,
+            "created_at": now_iso,
+        },
+    }
+
+
+@router.patch("/authority/officers/{officer_user_id}", summary="Update a Field Officer User")
+async def update_field_officer(
+    officer_user_id: str,
+    req: OfficerUserUpdateRequest,
+    user: dict = Depends(require_roles("AUTHORITY", "ADMIN")),
+):
+    ensure_phase8_schema()
+    conn = get_db_connection()
+    try:
+        existing = conn.execute(
+            "SELECT * FROM users WHERE user_id = ? AND role = 'FIELD_OFFICER'",
+            (officer_user_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Field officer not found.")
+        ex = dict(existing)
+        new_name = req.full_name.strip() if req.full_name is not None else ex["full_name"]
+        new_phone = (req.phone.strip() or None) if req.phone is not None else ex.get("phone")
+        new_code = req.officer_code.strip().upper() if req.officer_code is not None else ex.get("officer_code")
+        new_state = req.assigned_state.strip() if req.assigned_state is not None else ex.get("assigned_state")
+        new_dist = (req.assigned_district.strip() or None) if req.assigned_district is not None else ex.get("assigned_district")
+        new_active = int(req.is_active) if req.is_active is not None else int(ex.get("is_active", 1))
+        new_hash = hash_password(req.password) if req.password and len(req.password) >= 6 else ex["password_hash"]
+
+        conn.execute(
+            """
+            UPDATE users
+            SET full_name = ?, phone = ?, officer_code = ?, assigned_state = ?,
+                assigned_district = ?, is_active = ?, password_hash = ?
+            WHERE user_id = ?
+            """,
+            (new_name, new_phone, new_code, new_state, new_dist, new_active, new_hash, officer_user_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    log_audit_event(
+        user["user_id"],
+        user["role"],
+        "UPDATE_FIELD_OFFICER",
+        "user",
+        officer_user_id,
+        {"officer_code": new_code, "is_active": new_active},
+    )
+    return {"success": True, "user_id": officer_user_id}
+
+
+@router.delete("/authority/officers/{officer_user_id}", summary="Delete a Field Officer User")
+async def delete_field_officer(
+    officer_user_id: str,
+    user: dict = Depends(require_roles("AUTHORITY", "ADMIN")),
+):
+    ensure_phase8_schema()
+    conn = get_db_connection()
+    try:
+        existing = conn.execute(
+            "SELECT user_id, officer_code FROM users WHERE user_id = ? AND role = 'FIELD_OFFICER'",
+            (officer_user_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Field officer not found.")
+        conn.execute("DELETE FROM users WHERE user_id = ? AND role = 'FIELD_OFFICER'", (officer_user_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    log_audit_event(
+        user["user_id"],
+        user["role"],
+        "DELETE_FIELD_OFFICER",
+        "user",
+        officer_user_id,
+        {"officer_code": existing["officer_code"]},
+    )
+    return {"success": True, "deleted_user_id": officer_user_id}
