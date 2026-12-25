@@ -440,41 +440,57 @@ export function CitizenAssistantScreen() {
   return (
     <View style={styles.safeArea}>
       {/* Top Emergency Assistant Header */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 10) + 4 }]}>
-        <TouchableOpacity onPress={goBack} style={styles.iconBtn}>
-          <Feather name="arrow-left" size={20} color="#FFFFFF" />
-        </TouchableOpacity>
-        <ChatbotAvatar size={36} isOnline={isOnline} showStatusDot />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.headerTitle}>GeoSense AI Assistant</Text>
-          <Text style={styles.headerSub}>
-            {selectedLocation.name} · {isOnline ? 'Online + Offline Ready' : 'Offline Mode Active'}
-          </Text>
+      <View style={[styles.headerContainer, { paddingTop: Math.max(insets.top, 10) + 4 }]}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={goBack} style={styles.iconBtn}>
+            <Feather name="arrow-left" size={20} color="#FFFFFF" />
+          </TouchableOpacity>
+          <ChatbotAvatar size={36} isOnline={isOnline} showStatusDot />
+          <View style={styles.headerTextCol}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              GeoSense AI
+            </Text>
+            <Text style={styles.headerSub} numberOfLines={1} ellipsizeMode="tail">
+              {selectedLocation.name} · {isOnline ? 'Online' : 'Offline'}
+            </Text>
+          </View>
+          <TouchableOpacity style={styles.call112Btn} onPress={call112}>
+            <Ionicons name="call" size={14} color="#FFFFFF" />
+            <Text style={styles.call112Text}>112</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setPrivacyOpen((v) => !v)} style={styles.iconBtn}>
+            <Feather name="shield" size={18} color="#FFFFFF" />
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          style={[styles.langPill, voiceAutoSpeak && styles.voicePillActive]}
-          onPress={async () => {
-            const next = !voiceAutoSpeak;
-            setVoiceAutoSpeak(next);
-            if (!next) {
-              await stopSpeaking();
-              setSpeakingMsgId(null);
-            }
-          }}>
-          <Feather name={voiceAutoSpeak ? 'volume-2' : 'volume-x'} size={14} color="#FFFFFF" />
-          <Text style={styles.langPillText}>{voiceAutoSpeak ? 'VOICE' : 'MUTED'}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.langPill} onPress={() => setLangModalOpen(true)}>
-          <MaterialCommunityIcons name="translate" size={14} color="#FFFFFF" />
-          <Text style={styles.langPillText}>{activeLang.code.toUpperCase()}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.call112Btn} onPress={call112}>
-          <Ionicons name="call" size={14} color="#FFFFFF" />
-          <Text style={styles.call112Text}>112</Text>
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => setPrivacyOpen((v) => !v)} style={styles.iconBtn}>
-          <Feather name="shield" size={18} color="#FFFFFF" />
-        </TouchableOpacity>
+
+        {/* Secondary Compact Controls Row */}
+        <View style={styles.headerControlsRow}>
+          <TouchableOpacity
+            style={[styles.langPill, voiceAutoSpeak && styles.voicePillActive]}
+            onPress={async () => {
+              const next = !voiceAutoSpeak;
+              setVoiceAutoSpeak(next);
+              if (!next) {
+                await stopSpeaking();
+                setSpeakingMsgId(null);
+              }
+            }}>
+            <Feather name={voiceAutoSpeak ? 'volume-2' : 'volume-x'} size={13} color="#FFFFFF" />
+            <Text style={styles.langPillText}>{voiceAutoSpeak ? 'Voice On' : 'Muted'}</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.langPill} onPress={() => setLangModalOpen(true)}>
+            <MaterialCommunityIcons name="translate" size={13} color="#FFFFFF" />
+            <Text style={styles.langPillText}>{activeLang.nativeLabel}</Text>
+          </TouchableOpacity>
+
+          {messages.length > 0 && (
+            <TouchableOpacity style={styles.langPill} onPress={handleClearHistory}>
+              <Feather name="rotate-ccw" size={12} color="#FFFFFF" />
+              <Text style={styles.langPillText}>New Chat</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
 
       {/* Status & Cached Data Banner */}
@@ -599,6 +615,15 @@ export function CitizenAssistantScreen() {
           style={styles.chatScroll}
           contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 20 }}
           onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}>
+          {messages.length > 0 && (
+            <View style={styles.activeHeroCard}>
+              <ChatbotHeroGraphic isOnline={isOnline} />
+              <Text style={styles.activeHeroCaption}>
+                GeoSense AI · {activeLang.nativeLabel} · {isOnline ? 'Live + Offline Ready' : 'Offline Mode'}
+              </Text>
+            </View>
+          )}
+
           {messages.length === 0 && (
             <View style={styles.emptyCard}>
               <ChatbotHeroGraphic isOnline={isOnline} />
@@ -820,17 +845,45 @@ export function CitizenAssistantScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#0D5C3A' },
+  headerContainer: {
+    backgroundColor: '#0D5C3A',
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    gap: 8,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    gap: 10,
+  },
+  headerTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  headerControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
-    backgroundColor: '#0D5C3A',
+    paddingLeft: 4,
   },
   iconBtn: { padding: 6 },
-  headerTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-  headerSub: { color: '#A7F3D0', fontSize: 11 },
+  headerTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
+  headerSub: { color: '#A7F3D0', fontSize: 11.5, marginTop: 1 },
+  activeHeroCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingBottom: 10,
+    overflow: 'hidden',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 4,
+  },
+  activeHeroCaption: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#065F46',
+  },
   langPill: {
     flexDirection: 'row',
     alignItems: 'center',

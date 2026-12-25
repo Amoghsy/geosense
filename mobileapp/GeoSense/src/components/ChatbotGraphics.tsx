@@ -113,7 +113,12 @@ export function ChatbotHeroGraphic({ isOnline = true }: { isOnline?: boolean }) 
 
   return (
     <View style={styles.heroContainer}>
-      <Svg width={220} height={116} viewBox="0 0 220 116" style={styles.heroSvgBg}>
+      <Svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 360 116"
+        preserveAspectRatio="xMidYMid slice"
+        style={styles.heroSvgBg}>
         <Defs>
           <LinearGradient id="skyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
             <Stop offset="0%" stopColor="#ECFDF5" />
@@ -129,21 +134,21 @@ export function ChatbotHeroGraphic({ isOnline = true }: { isOnline?: boolean }) 
           </LinearGradient>
         </Defs>
 
-        <Rect x="0" y="0" width="220" height="116" rx="18" fill="url(#skyGrad)" />
+        <Rect x="0" y="0" width="360" height="116" fill="url(#skyGrad)" />
 
-        {/* Subtle terrain contour hills */}
+        {/* Full-width terrain contour hills */}
         <Path
-          d="M0 95 Q45 62 95 84 T185 74 L220 86 L220 116 L0 116 Z"
+          d="M0 92 Q75 58 165 82 T310 70 L360 84 L360 116 L0 116 Z"
           fill="url(#hill1)"
         />
         <Path
-          d="M0 104 Q65 78 125 94 T220 88 L220 116 L0 116 Z"
+          d="M0 103 Q105 76 205 94 T360 86 L360 116 L0 116 Z"
           fill="url(#hill2)"
         />
 
-        {/* Signal arc waves */}
+        {/* Signal arc waves centered around x=180 */}
         <Path
-          d="M66 54 A46 46 0 0 1 154 54"
+          d="M134 54 A46 46 0 0 1 226 54"
           stroke="#10B981"
           strokeOpacity="0.22"
           strokeWidth="2"
@@ -151,7 +156,7 @@ export function ChatbotHeroGraphic({ isOnline = true }: { isOnline?: boolean }) 
           fill="none"
         />
         <Path
-          d="M52 54 A60 60 0 0 1 168 54"
+          d="M120 54 A60 60 0 0 1 240 54"
           stroke="#10B981"
           strokeOpacity="0.14"
           strokeWidth="2"
@@ -258,8 +263,10 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
   heroContainer: {
-    width: 220,
+    width: '100%',
     height: 116,
+    borderRadius: 14,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
@@ -268,6 +275,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
+    right: 0,
+    bottom: 0,
   },
   heroAvatarCenter: {
     alignItems: 'center',
