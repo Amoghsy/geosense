@@ -14,9 +14,20 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from 'expo-speech-recognition';
 import { useApp } from '@/context/AppContext';
 import { geoSenseApi } from '@/services/api';
-import { getLanguageOption } from '@/services/i18n';
+import { AppLanguage, getLanguageOption } from '@/services/i18n';
+import {
+  buildSpokenAssistantText,
+  getPreferredSttLocale,
+  LANGUAGE_LOCALE_CANDIDATES,
+  speakTextInLanguage,
+  stopSpeaking,
+} from '@/services/voiceService';
 import { LanguagePickerModal } from '@/components/LanguagePickerModal';
 import { EmergencyContactsModal } from '@/components/EmergencyContactsModal';
 import {
@@ -99,10 +110,78 @@ export function CitizenAssistantScreen() {
   const [installedModelId, setInstalledModelId] = useState<LocalModelId | null>(null);
   const [installedModelMb, setInstalledModelMb] = useState<number>(0);
   const [modelDownloadPct, setModelDownloadPct] = useState<number | null>(null);
+  const [voiceAutoSpeak, setVoiceAutoSpeak] = useState<boolean>(true);
+  const [isListening, setIsListening] = useState<boolean>(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [voiceStatusNote, setVoiceStatusNote] = useState<string | null>(null);
+  const voiceTriggeredRef = useRef<boolean>(false);
   const scrollRef = useRef<any>(null);
   const insets = useSafeAreaInsets();
 
   const activeLang = getLanguageOption(language);
+
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+      try {
+        ExpoSpeechRecognitionModule.abort();
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
+
+  useSpeechRecognitionEvent('start', () => {
+    setIsListening(true);
+    setVoiceStatusNote(null);
+  });
+
+  useSpeechRecognitionEvent('end', () => {
+    setIsListening(false);
+  });
+
+  useSpeechRecognitionEvent('result', (event) => {
+    const transcript = event.results?.[0]?.transcript?.trim() || '';
+    if (!transcript) return;
+    setInput(transcript);
+    if (event.isFinal) {
+      setIsListening(false);
+      voiceTriggeredRef.current = true;
+      handleSend(transcript);
+    }
+  });
+
+  useSpeechRecognitionEvent('error', (event) => {
+    setIsListening(false);
+    const code = event?.error;
+    if (code === 'aborted' || code === 'no-speech') return;
+
+    const preferredLocale = getPreferredSttLocale(language);
+    if ((code === 'language-not-supported' || code === 'service-not-allowed') && Platform.OS === 'android') {
+      Alert.alert(
+        'Offline Voice Pack Needed',
+        `Speech recognition for ${activeLang.label} (${preferredLocale}) is not installed on this device yet.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Download Pack',
+            onPress: async () => {
+              try {
+                await ExpoSpeechRecognitionModule.androidTriggerOfflineModelDownload({
+                  locale: preferredLocale,
+                });
+              } catch {
+                Alert.alert('Download Unavailable', 'Open Android Settings → Languages & Input → On-device speech recognition to download.');
+              }
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    setVoiceStatusNote(event?.message || 'Voice input could not recognize speech.');
+  });
 
   useEffect(() => {
     (async () => {
@@ -162,10 +241,103 @@ export function CitizenAssistantScreen() {
     }
   };
 
+  const speakAssistantMsg = async (msg: AssistantResponsePayload) => {
+    if (speakingMsgId === msg.id) {
+      await stopSpeaking();
+      setSpeakingMsgId(null);
+      return;
+    }
+    const spoken = buildSpokenAssistantText(msg);
+    const targetLang = (msg.language as AppLanguage) || language;
+    setSpeakingMsgId(msg.id);
+    await speakTextInLanguage(spoken, targetLang, {
+      onStart: () => setSpeakingMsgId(msg.id),
+      onDone: () => setSpeakingMsgId((prev) => (prev === msg.id ? null : prev)),
+      onError: () => setSpeakingMsgId((prev) => (prev === msg.id ? null : prev)),
+    });
+  };
+
+  const toggleVoiceInput = async () => {
+    if (isListening) {
+      try {
+        ExpoSpeechRecognitionModule.stop();
+      } catch {
+        setIsListening(false);
+      }
+      return;
+    }
+
+    await stopSpeaking();
+    setSpeakingMsgId(null);
+    setVoiceStatusNote(null);
+
+    try {
+      const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(
+          'Microphone Permission Required',
+          'Allow microphone and speech recognition permissions to talk to GeoSense AI.'
+        );
+        return;
+      }
+
+      const supportsOnDevice = ExpoSpeechRecognitionModule.supportsOnDeviceRecognition();
+      const candidates = LANGUAGE_LOCALE_CANDIDATES[language] || ['en-IN'];
+      let chosenLocale = candidates[0];
+      let useOnDevice = !isOnline && supportsOnDevice;
+
+      if (supportsOnDevice) {
+        try {
+          const supported = await ExpoSpeechRecognitionModule.getSupportedLocales({});
+          const installed = (supported?.installedLocales || []).map((l) => l.toLowerCase());
+          const allLocales = (supported?.locales || []).map((l) => l.toLowerCase());
+
+          const installedMatch = candidates.find((c) => installed.includes(c.toLowerCase()));
+          if (installedMatch) {
+            chosenLocale = installedMatch;
+          } else if (!isOnline) {
+            // Offline fallback to any installed Indian/English pack if exact regional pack isn't downloaded
+            const fallbackInstalled = installed.find((l) => l.startsWith('en-')) || installed[0];
+            if (fallbackInstalled) {
+              chosenLocale = fallbackInstalled;
+            } else {
+              useOnDevice = false;
+            }
+          } else {
+            const onlineMatch = candidates.find((c) => allLocales.includes(c.toLowerCase()));
+            if (onlineMatch) chosenLocale = onlineMatch;
+          }
+        } catch {
+          // keep default chosenLocale
+        }
+      }
+
+      ExpoSpeechRecognitionModule.start({
+        lang: chosenLocale,
+        interimResults: true,
+        maxAlternatives: 1,
+        continuous: false,
+        requiresOnDeviceRecognition: useOnDevice,
+        addsPunctuation: true,
+        androidIntentOptions: {
+          EXTRA_PREFER_OFFLINE: !isOnline,
+        },
+      });
+    } catch (err: any) {
+      setIsListening(false);
+      Alert.alert(
+        'Voice Input Unavailable',
+        err?.message || 'Speech recognition requires a rebuilt Android dev/release build.'
+      );
+    }
+  };
+
   const handleSend = async (overrideText?: string) => {
     const query = (overrideText ?? input).trim();
     if (!query || sending) return;
     if (!overrideText) setInput('');
+    const shouldAutoSpeak = voiceAutoSpeak || voiceTriggeredRef.current;
+    voiceTriggeredRef.current = false;
 
     if (query.toLowerCase().includes('emergency contacts')) {
       setContactsModalOpen(true);
@@ -202,6 +374,9 @@ export function CitizenAssistantScreen() {
       setMessages((prev) => [...prev, response]);
       if (saveHistoryConsent) {
         saveAssistantMessage(response).catch(() => {});
+      }
+      if (shouldAutoSpeak) {
+        speakAssistantMsg(response);
       }
     } finally {
       setSending(false);
@@ -276,6 +451,19 @@ export function CitizenAssistantScreen() {
             {selectedLocation.name} · {isOnline ? 'Online + Offline Ready' : 'Offline Mode Active'}
           </Text>
         </View>
+        <TouchableOpacity
+          style={[styles.langPill, voiceAutoSpeak && styles.voicePillActive]}
+          onPress={async () => {
+            const next = !voiceAutoSpeak;
+            setVoiceAutoSpeak(next);
+            if (!next) {
+              await stopSpeaking();
+              setSpeakingMsgId(null);
+            }
+          }}>
+          <Feather name={voiceAutoSpeak ? 'volume-2' : 'volume-x'} size={14} color="#FFFFFF" />
+          <Text style={styles.langPillText}>{voiceAutoSpeak ? 'VOICE' : 'MUTED'}</Text>
+        </TouchableOpacity>
         <TouchableOpacity style={styles.langPill} onPress={() => setLangModalOpen(true)}>
           <MaterialCommunityIcons name="translate" size={14} color="#FFFFFF" />
           <Text style={styles.langPillText}>{activeLang.code.toUpperCase()}</Text>
@@ -535,19 +723,40 @@ export function CitizenAssistantScreen() {
                   Source: {m.sourceLabel} · Reviewed: {m.reviewDate}
                 </Text>
 
-                {/* Feedback Row */}
+                {/* Feedback & Voice Playback Row */}
                 <View style={styles.feedbackRow}>
-                  <Text style={styles.feedbackPrompt}>{fbDone ? `Feedback recorded (${fbDone})` : 'Was this helpful?'}</Text>
-                  {!fbDone && (
-                    <View style={{ flexDirection: 'row', gap: 10 }}>
-                      <TouchableOpacity onPress={() => handleFeedback(m, 'helpful')}>
-                        <Feather name="thumbs-up" size={16} color="#00875A" />
-                      </TouchableOpacity>
-                      <TouchableOpacity onPress={() => handleFeedback(m, 'not_helpful', 'unanswered')}>
-                        <Feather name="thumbs-down" size={16} color="#64748B" />
-                      </TouchableOpacity>
-                    </View>
-                  )}
+                  <TouchableOpacity
+                    style={[styles.speakBtn, speakingMsgId === m.id && styles.speakBtnActive]}
+                    onPress={() => speakAssistantMsg(m)}>
+                    <Feather
+                      name={speakingMsgId === m.id ? 'square' : 'volume-2'}
+                      size={13}
+                      color={speakingMsgId === m.id ? '#FFFFFF' : '#065F46'}
+                    />
+                    <Text
+                      style={[
+                        styles.speakBtnText,
+                        speakingMsgId === m.id && { color: '#FFFFFF' },
+                      ]}>
+                      {speakingMsgId === m.id ? 'Stop' : 'Listen'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Text style={styles.feedbackPrompt}>
+                      {fbDone ? `Saved (${fbDone})` : 'Helpful?'}
+                    </Text>
+                    {!fbDone && (
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <TouchableOpacity onPress={() => handleFeedback(m, 'helpful')}>
+                          <Feather name="thumbs-up" size={16} color="#00875A" />
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => handleFeedback(m, 'not_helpful', 'unanswered')}>
+                          <Feather name="thumbs-down" size={16} color="#64748B" />
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
                 </View>
                   </View>
                 </View>
@@ -558,12 +767,40 @@ export function CitizenAssistantScreen() {
           {sending && <TypingIndicatorBubble isOnline={isOnline} />}
         </ScrollView>
 
+        {/* Voice Listening / Status Strip */}
+        {(isListening || voiceStatusNote) && (
+          <View style={[styles.listeningBar, isListening ? styles.listeningBarActive : styles.listeningBarWarn]}>
+            <Feather
+              name={isListening ? 'mic' : 'info'}
+              size={14}
+              color={isListening ? '#065F46' : '#92400E'}
+            />
+            <Text style={[styles.listeningBarText, !isListening && { color: '#92400E' }]}>
+              {isListening
+                ? `Listening in ${activeLang.nativeLabel} (${isOnline ? 'Live' : 'Offline On-Device'})...`
+                : voiceStatusNote}
+            </Text>
+            {isListening && (
+              <TouchableOpacity onPress={toggleVoiceInput} style={styles.stopListenPill}>
+                <Text style={styles.stopListenText}>Stop</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
         {/* Persistent Input Bar */}
         <View style={[styles.inputBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <TouchableOpacity
+            style={[styles.micBtn, isListening && styles.micBtnActive]}
+            onPress={toggleVoiceInput}
+            disabled={sending}
+            accessibilityLabel="Voice input">
+            <Feather name={isListening ? 'mic-off' : 'mic'} size={18} color="#FFFFFF" />
+          </TouchableOpacity>
           <TextInput
             value={input}
             onChangeText={setInput}
-            placeholder="Ask about landslides, shelters, risk..."
+            placeholder={isListening ? 'Listening...' : `Ask or speak in ${activeLang.label}...`}
             placeholderTextColor="#94A3B8"
             style={styles.textInput}
             onSubmitEditing={() => handleSend()}
@@ -602,6 +839,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 5,
     borderRadius: 10,
+  },
+  voicePillActive: {
+    backgroundColor: '#059669',
   },
   langPillText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
   call112Btn: {
@@ -817,5 +1057,68 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  micBtn: {
+    backgroundColor: '#0F172A',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  micBtnActive: {
+    backgroundColor: '#DC2626',
+  },
+  listeningBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  listeningBarActive: {
+    backgroundColor: '#ECFDF5',
+  },
+  listeningBarWarn: {
+    backgroundColor: '#FEF3C7',
+  },
+  listeningBarText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#065F46',
+  },
+  stopListenPill: {
+    backgroundColor: '#DC2626',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  stopListenText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  speakBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  speakBtnActive: {
+    backgroundColor: '#DC2626',
+    borderColor: '#DC2626',
+  },
+  speakBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#065F46',
   },
 });
