@@ -20,6 +20,12 @@ import { getLanguageOption } from '@/services/i18n';
 import { LanguagePickerModal } from '@/components/LanguagePickerModal';
 import { EmergencyContactsModal } from '@/components/EmergencyContactsModal';
 import {
+  ChatbotAvatar,
+  ChatbotHeroGraphic,
+  RiskGaugeBar,
+  TypingIndicatorBubble,
+} from '@/components/ChatbotGraphics';
+import {
   AssistantResponsePayload,
   generateCitizenAssistantResponse,
 } from '@/services/citizenAssistantEngine';
@@ -62,6 +68,13 @@ const QUICK_CHIPS = [
   'Show emergency contacts',
   'Help me understand my current risk',
 ];
+
+function formatMessageTime(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
 
 export function CitizenAssistantScreen() {
   const {
@@ -256,8 +269,9 @@ export function CitizenAssistantScreen() {
         <TouchableOpacity onPress={goBack} style={styles.iconBtn}>
           <Feather name="arrow-left" size={20} color="#FFFFFF" />
         </TouchableOpacity>
+        <ChatbotAvatar size={36} isOnline={isOnline} showStatusDot />
         <View style={{ flex: 1 }}>
-          <Text style={styles.headerTitle}>Emergency Assistant</Text>
+          <Text style={styles.headerTitle}>GeoSense AI Assistant</Text>
           <Text style={styles.headerSub}>
             {selectedLocation.name} · {isOnline ? 'Online + Offline Ready' : 'Offline Mode Active'}
           </Text>
@@ -399,10 +413,8 @@ export function CitizenAssistantScreen() {
           onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}>
           {messages.length === 0 && (
             <View style={styles.emptyCard}>
-              <View style={styles.emptyIconCircle}>
-                <MaterialCommunityIcons name="shield-alert-outline" size={30} color="#00875A" />
-              </View>
-              <Text style={styles.emptyTitle}>GeoSense Citizen Emergency Assistant</Text>
+              <ChatbotHeroGraphic isOnline={isOnline} />
+              <Text style={styles.emptyTitle}>Hi! I’m GeoSense AI</Text>
               <Text style={styles.emptySub}>
                 Ask about landslides nearby, nearest verified shelters, what to do right now, or your current risk. Works offline in airplane mode.
               </Text>
@@ -415,6 +427,7 @@ export function CitizenAssistantScreen() {
                     activeOpacity={0.75}>
                     <Feather name="zap" size={13} color="#00875A" />
                     <Text style={styles.emptyActionText}>{chip}</Text>
+                    <Feather name="chevron-right" size={14} color="#94A3B8" />
                   </TouchableOpacity>
                 ))}
               </View>
@@ -422,17 +435,33 @@ export function CitizenAssistantScreen() {
           )}
 
           {messages.map((m) => {
+            const msgTime = formatMessageTime(m.createdAt);
             if (m.sender === 'user') {
               return (
-                <View key={m.id} style={styles.userBubble}>
-                  <Text style={styles.userBubbleText}>{m.text}</Text>
+                <View key={m.id} style={styles.userRow}>
+                  <View style={styles.userBubble}>
+                    <Text style={styles.userBubbleText}>{m.text}</Text>
+                    <View style={styles.userMetaRow}>
+                      {msgTime ? <Text style={styles.userTimeText}>{msgTime}</Text> : null}
+                      <Ionicons name="checkmark-done" size={13} color="#A7F3D0" />
+                    </View>
+                  </View>
                 </View>
               );
             }
 
             const fbDone = feedbackSentIds[m.id];
             return (
-              <View key={m.id} style={[styles.assistantCard, m.isUrgent && styles.assistantCardUrgent]}>
+              <View key={m.id} style={styles.assistantRow}>
+                <View style={styles.assistantAvatarCol}>
+                  <ChatbotAvatar size={30} isOnline={isOnline} showStatusDot={false} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.assistantSenderRow}>
+                    <Text style={styles.assistantSenderName}>GeoSense AI</Text>
+                    {msgTime ? <Text style={styles.assistantTimeText}>{msgTime}</Text> : null}
+                  </View>
+                  <View style={[styles.assistantCard, m.isUrgent && styles.assistantCardUrgent]}>
                 {/* Badges */}
                 <View style={styles.badgeRow}>
                   <View style={[styles.badge, m.isUrgent ? styles.badgeUrgent : styles.badgeNormal]}>
@@ -465,6 +494,7 @@ export function CitizenAssistantScreen() {
                     <Text style={styles.infoBoxTitle}>
                       Risk Index ({m.riskSummary.isCached ? 'Cached' : 'Live'}): {Math.round(m.riskSummary.score ?? 0)}/100 · {m.riskSummary.category}
                     </Text>
+                    <RiskGaugeBar score={m.riskSummary.score ?? 0} />
                     {m.riskSummary.timestamp && (
                       <Text style={styles.infoBoxSub}>Updated: {m.riskSummary.timestamp.slice(0, 16).replace('T', ' ')}</Text>
                     )}
@@ -519,16 +549,13 @@ export function CitizenAssistantScreen() {
                     </View>
                   )}
                 </View>
+                  </View>
+                </View>
               </View>
             );
           })}
 
-          {sending && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8 }}>
-              <ActivityIndicator size="small" color="#00875A" />
-              <Text style={{ fontSize: 12, color: '#475569' }}>Checking safety guidance & resources...</Text>
-            </View>
-          )}
+          {sending && <TypingIndicatorBubble isOnline={isOnline} />}
         </ScrollView>
 
         {/* Persistent Input Bar */}
@@ -661,6 +688,9 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   emptyActionText: { fontSize: 13, fontWeight: '600', color: '#0F172A', flex: 1 },
+  userRow: {
+    alignItems: 'flex-end',
+  },
   userBubble: {
     alignSelf: 'flex-end',
     backgroundColor: '#00875A',
@@ -671,14 +701,52 @@ const styles = StyleSheet.create({
     maxWidth: '82%',
   },
   userBubbleText: { color: '#FFFFFF', fontSize: 14, fontWeight: '500' },
+  userMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+    marginTop: 4,
+  },
+  userTimeText: {
+    color: '#A7F3D0',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  assistantRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  assistantAvatarCol: {
+    paddingTop: 2,
+  },
+  assistantSenderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+    paddingLeft: 2,
+  },
+  assistantSenderName: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  assistantTimeText: {
+    fontSize: 10,
+    color: '#94A3B8',
+    fontWeight: '500',
+  },
   assistantCard: {
     alignSelf: 'flex-start',
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
+    borderTopLeftRadius: 4,
     padding: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    width: '96%',
+    width: '100%',
   },
   assistantCardUrgent: { borderColor: '#FCA5A5', borderWidth: 1.5 },
   badgeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },

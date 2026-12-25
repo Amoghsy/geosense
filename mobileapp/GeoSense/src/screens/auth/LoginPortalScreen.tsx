@@ -1,3 +1,4 @@
+import { BackendUrlModal } from '@/components/BackendUrlModal';
 import { GeoSenseLogo } from '@/components/GeoSenseLogo';
 import { useApp } from '@/context/AppContext';
 import { Feather, Ionicons } from '@expo/vector-icons';
@@ -51,6 +52,7 @@ export function LoginPortalScreen() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [serverSettingsOpen, setServerSettingsOpen] = useState(false);
 
   const handleCitizenSubmit = async () => {
     setAuthError(null);
@@ -133,6 +135,13 @@ export function LoginPortalScreen() {
                 <View style={styles.pulseDot} />
                 <Text style={styles.statusLiveText}>GRID LIVE</Text>
               </View>
+              <TouchableOpacity
+                style={styles.settingsCornerBtn}
+                onPress={() => setServerSettingsOpen(true)}
+                activeOpacity={0.75}
+                accessibilityLabel="Backend Server Settings">
+                <Feather name="settings" size={16} color="#D1FAE5" />
+              </TouchableOpacity>
             </View>
 
             {/* GeoSense Main Brand Header */}
@@ -572,6 +581,11 @@ export function LoginPortalScreen() {
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
+
+      <BackendUrlModal
+        visible={serverSettingsOpen}
+        onClose={() => setServerSettingsOpen(false)}
+      />
     </View>
   );
 }
@@ -648,6 +662,17 @@ const styles = StyleSheet.create({
     fontSize: 9,
     color: '#94A3B8',
     fontWeight: '500',
+  },
+  settingsCornerBtn: {
+    marginLeft: 8,
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   statusLivePill: {
     flexDirection: 'row',

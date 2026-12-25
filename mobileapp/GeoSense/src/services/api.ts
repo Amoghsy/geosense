@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -38,6 +39,7 @@ function resolveDefaultApiBase(): string {
 
 const DEFAULT_API_BASE = resolveDefaultApiBase();
 const TOKEN_STORAGE_KEY = 'geosense_auth_token';
+const CUSTOM_URL_STORAGE_KEY = 'geosense_custom_api_url';
 
 function readStoredToken(): string | null {
   try {
@@ -103,8 +105,46 @@ class GeoSenseApiClient {
     return this.baseUrl;
   }
 
+  getDefaultBaseUrl(): string {
+    return DEFAULT_API_BASE;
+  }
+
+  isUsingDefaultBaseUrl(): boolean {
+    return this.baseUrl === DEFAULT_API_BASE;
+  }
+
   setBaseUrl(url: string) {
     this.baseUrl = url.replace(/\/+$/, '');
+  }
+
+  async hydrateBaseUrl(): Promise<string> {
+    try {
+      const saved = await AsyncStorage.getItem(CUSTOM_URL_STORAGE_KEY);
+      if (saved && saved.trim()) {
+        this.baseUrl = saved.trim().replace(/\/+$/, '');
+      } else {
+        this.baseUrl = DEFAULT_API_BASE;
+      }
+    } catch {
+      this.baseUrl = DEFAULT_API_BASE;
+    }
+    return this.baseUrl;
+  }
+
+  async setCustomBaseUrl(url: string | null): Promise<string> {
+    const cleaned = url ? url.trim().replace(/\/+$/, '') : '';
+    if (!cleaned) {
+      await AsyncStorage.removeItem(CUSTOM_URL_STORAGE_KEY).catch(() => {});
+      this.baseUrl = DEFAULT_API_BASE;
+      return this.baseUrl;
+    }
+    await AsyncStorage.setItem(CUSTOM_URL_STORAGE_KEY, cleaned).catch(() => {});
+    this.baseUrl = cleaned;
+    return this.baseUrl;
+  }
+
+  async resetBaseUrlToDefault(): Promise<string> {
+    return this.setCustomBaseUrl(null);
   }
 
   setToken(token: string | null) {

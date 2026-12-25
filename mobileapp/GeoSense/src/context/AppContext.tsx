@@ -427,7 +427,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setOfflineQueue(queue);
         setOfflinePacks(packs);
 
-        const token = await geoSenseApi.hydrateToken();
+        const [, token] = await Promise.all([
+          geoSenseApi.hydrateBaseUrl(),
+          geoSenseApi.hydrateToken(),
+        ]);
         if (token && active) {
           try {
             const user = await geoSenseApi.getMe();

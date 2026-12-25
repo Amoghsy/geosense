@@ -12,10 +12,12 @@ import {
   Alert,
 } from 'react-native';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { BackendUrlModal } from '@/components/BackendUrlModal';
 import { HeaderBar } from '@/components/HeaderBar';
 import { LanguagePickerModal } from '@/components/LanguagePickerModal';
 import { EmergencyContactsModal } from '@/components/EmergencyContactsModal';
 import { useApp } from '@/context/AppContext';
+import { geoSenseApi } from '@/services/api';
 import { getLanguageOption } from '@/services/i18n';
 
 export function CitizenProfileScreen() {
@@ -35,6 +37,7 @@ export function CitizenProfileScreen() {
   } = useApp();
   const [langModalOpen, setLangModalOpen] = useState(false);
   const [contactsModalOpen, setContactsModalOpen] = useState(false);
+  const [serverSettingsOpen, setServerSettingsOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [infoModal, setInfoModal] = useState<'help' | 'about' | 'privacy' | null>(null);
   const [editName, setEditName] = useState(citizenName || '');
@@ -72,6 +75,14 @@ export function CitizenProfileScreen() {
       title: 'Emergency Contacts',
       subtitle: 'Family, local teams & emergency helplines',
       action: () => setContactsModalOpen(true),
+    },
+    {
+      icon: <Feather name="server" size={20} color="#334155" />,
+      title: 'Backend Server URL',
+      subtitle: geoSenseApi.isUsingDefaultBaseUrl()
+        ? `Default (${geoSenseApi.getBaseUrl()})`
+        : `Custom (${geoSenseApi.getBaseUrl()})`,
+      action: () => setServerSettingsOpen(true),
     },
     {
       icon: <Feather name="book-open" size={20} color="#334155" />,
@@ -273,6 +284,10 @@ export function CitizenProfileScreen() {
           </View>
         </View>
       </Modal>
+      <BackendUrlModal
+        visible={serverSettingsOpen}
+        onClose={() => setServerSettingsOpen(false)}
+      />
     </SafeAreaView>
   );
 }
